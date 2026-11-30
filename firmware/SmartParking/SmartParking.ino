@@ -74,8 +74,10 @@ class Sensor {
 Preferences preferences;
 Journal journal{};
 SemaphoreHandle_t journalLock;
+TaskHandle_t networkTaskHandle = nullptr;
 Servo servo;
-LiquidCrystal_I2C lcd(LCD_ADDRESS, 16, 2);
+LiquidCrystal_I2C* lcd = nullptr;
+uint8_t lcdAddress = LCD_ADDRESS;
 Sensor entry(IR_IN), departure(IR_OUT);
 Direction activeCycle = Idle;
 Direction waiting = Idle;
@@ -85,6 +87,12 @@ bool displayFull = false;
 bool lcdReady = false;
 uint32_t lastLcdProbe = 0;
 String lastLine1, lastLine2;
+
+void notifyNetwork() {
+  if (networkTaskHandle != nullptr) {
+    xTaskNotifyGive(networkTaskHandle);
+  }
+}
 
 bool saveJournal() {
   if (preferences.putBytes("journal", &journal, sizeof(journal)) == sizeof(journal)) {
@@ -118,38 +126,65 @@ String payload(const char* type, uint32_t sequence, uint8_t available,
          "\",\"occurred_at\":" + timestampJson(timestamp);
 }
 
-bool openHttps(HTTPClient& http, NetworkClientSecure& client, const char* path) {
-  const String origin = SERVER_ORIGIN;
-  if (!origin.startsWith("https://") || !eventTime()) return false;
-  client.setCACert(SERVER_CA_PEM);
-  client.setHandshakeTimeout(4);
-  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
-  http.setConnectTimeout(1500);
-  http.setTimeout(3000);
-  return http.begin(client, origin + path);
-}
-
 class DeviceApi {
  public:
+  DeviceApi() {
+    client.setCACert(SERVER_CA_PEM);
+    client.setHandshakeTimeout(4);
+    http.setReuse(true);
+    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+    http.setConnectTimeout(1500);
+    http.setTimeout(3000);
+  }
+
+  void resetConnection() {
+    http.setReuse(false);
+    http.end();
+    client.stop();
+    http.setReuse(true);
+  }
+
   int postEvent(const String& body) {
     if (!refreshToken()) return -1;
-    NetworkClientSecure client;
-    HTTPClient http;
-    if (!openHttps(http, client, "/event")) return -1;
-    http.addHeader("Content-Type", "application/json");
-    http.addHeader("Authorization", String("Bearer ") + token);
-    const int code = http.POST(body);
-    http.end();
-    if (code == 401) token = "";
+    int code = sendPost("/event", body, true, nullptr);
+    if (code < 0) {
+      resetConnection();
+      code = sendPost("/event", body, true, nullptr);
+    }
+    if (code == 401) {
+      token = "";
+      if (refreshToken()) {
+        code = sendPost("/event", body, true, nullptr);
+      }
+    }
     return code;
   }
 
  private:
+  NetworkClientSecure client;
+  HTTPClient http;
   String token;
   uint32_t issuedAt = 0;
   uint32_t renewAfterMs = 0;
   uint32_t lastTokenAttempt = 0;
   bool attempted = false;
+
+  int sendPost(const char* path, const String& body, bool withAuth, String* responseOut) {
+    const String origin = SERVER_ORIGIN;
+    if (!origin.startsWith("https://") || !eventTime()) return -1;
+    if (!http.begin(client, origin + path)) return -1;
+    http.addHeader("Content-Type", "application/json");
+    if (withAuth) {
+      http.addHeader("Authorization", String("Bearer ") + token);
+    }
+    const int code = http.POST(body);
+    if (code > 0) {
+      if (responseOut) *responseOut = http.getString();
+      else http.getString();
+    }
+    http.end();
+    return code;
+  }
 
   bool refreshToken() {
     const uint32_t now = millis();
@@ -157,24 +192,23 @@ class DeviceApi {
     if (!eventTime() || (attempted && now - lastTokenAttempt < 5000)) return false;
     lastTokenAttempt = now;
     attempted = true;
-    NetworkClientSecure client;
-    HTTPClient http;
-    if (!openHttps(http, client, "/device/token")) return false;
     JsonDocument request;
     request["device_id"] = DEVICE_ID;
     request["provisioning_secret"] = DEVICE_PROVISIONING_SECRET;
     String body;
     serializeJson(request, body);
-    http.addHeader("Content-Type", "application/json");
-    const int code = http.POST(body);
+    String reply;
+    int code = sendPost("/device/token", body, false, &reply);
+    if (code < 0) {
+      resetConnection();
+      code = sendPost("/device/token", body, false, &reply);
+    }
     if (code != 200) {
-      http.end();
       Serial.printf("Token perangkat HTTP %d\n", code);
       return false;
     }
     JsonDocument response;
-    const auto parseError = deserializeJson(response, http.getString());
-    http.end();
+    const auto parseError = deserializeJson(response, reply);
     const char* accessToken = response["access_token"] | "";
     const unsigned expiresIn = response["expires_in"] | 0U;
     if (parseError || !*accessToken || expiresIn < 60 || expiresIn > 3600) {
@@ -200,10 +234,13 @@ void networkTask(void*) {
   bool clockReady = false;
   bool conflict = false;
   while (true) {
-    vTaskDelay(pdMS_TO_TICKS(50));
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50));
     const uint32_t now = millis();
     if (WiFi.status() != WL_CONNECTED) {
-      if (connected) Serial.println("[WiFi] Koneksi terputus");
+      if (connected) {
+        Serial.println("[WiFi] Koneksi terputus");
+        api.resetConnection();
+      }
       connected = false;
       clockReady = false;
       if (now - lastReconnect >= 5000) {
@@ -229,18 +266,66 @@ void networkTask(void*) {
     const bool firstContact = !clockReady;
     if (firstContact) Serial.println("[TLS] Jam sinkron, menghubungi Flask");
     clockReady = true;
-    const bool periodic = firstContact || now - lastHeartbeat >= HEARTBEAT_MS;
+
+    if (state.count > 0 && !conflict && state.paired) {
+      const uint32_t retryDelay = attempts >= 4 ? 5000 : 500;
+      if (!attempts || millis() - lastAttempt >= retryDelay) {
+        if (attempts >= 4) attempts = 0;
+        const auto& event = state.events[state.head];
+        String body = payload(event.direction == Enter ? "masuk" : "keluar",
+                              event.sequence, event.available, false, event.timestamp);
+        body += String(",\"event_id\":\"") + DEVICE_ID + "-" + event.sequence + "\"}";
+        const uint32_t startedAt = millis();
+        const int code = api.postEvent(body);
+        const uint32_t elapsedMs = millis() - startedAt;
+        lastAttempt = millis();
+        if (code == 200) {
+          xSemaphoreTake(journalLock, portMAX_DELAY);
+          journal.head = (journal.head + 1) % QUEUE_SIZE;
+          --journal.count;
+          saveJournal();
+          const bool hasMore = journal.count > 0;
+          xSemaphoreGive(journalLock);
+          attempts = 0;
+          Serial.printf("[Flask] Event %lu diterima (%lu ms), sisa=%u/%u\n",
+                        static_cast<unsigned long>(event.sequence),
+                        static_cast<unsigned long>(elapsedMs),
+                        event.available, CAPACITY);
+          if (hasMore) notifyNetwork();
+          continue;
+        } else {
+          ++attempts;
+          Serial.printf("Pengiriman event HTTP %d (%lu ms)\n",
+                        code, static_cast<unsigned long>(elapsedMs));
+          if (code >= 400 && code < 500 && code != 401 && code != 408 && code != 429) {
+            conflict = true;
+            xSemaphoreTake(journalLock, portMAX_DELAY);
+            journal.fault = true;
+            saveJournal();
+            ++revision;
+            xSemaphoreGive(journalLock);
+          }
+        }
+      }
+    }
+
+    const uint32_t hbNow = millis();
+    const bool periodic = firstContact || hbNow - lastHeartbeat >= HEARTBEAT_MS;
     const bool dirty = currentRevision != sentRevision;
-    if (periodic || (dirty && now - lastHeartbeat >= 500)) {
-      lastHeartbeat = now;
+    const bool announceChange = dirty && state.count == 0 && hbNow - lastHeartbeat >= 100;
+    if (periodic || announceChange) {
+      lastHeartbeat = hbNow;
       String body = payload("heartbeat", state.sequence, state.available, open, eventTime());
       body += String(",\"boot_seq\":") + state.boot + ",\"heartbeat_seq\":" +
               ++heartbeatSequence + ",\"journal_state\":\"" +
               (state.fault ? "fault" : "ok") + "\"}";
+      const uint32_t startedAt = millis();
       const int code = api.postEvent(body);
+      const uint32_t elapsedMs = millis() - startedAt;
       if (code == 200) {
         sentRevision = currentRevision;
-        Serial.printf("[Flask] Heartbeat OK, sisa=%u/%u gerbang=%s antrean=%u\n",
+        Serial.printf("[Flask] Heartbeat OK (%lu ms), sisa=%u/%u gerbang=%s antrean=%u\n",
+                      static_cast<unsigned long>(elapsedMs),
                       state.available, CAPACITY, open ? "BUKA" : "TUTUP", state.count);
         if (!state.paired && !state.fault) {
           xSemaphoreTake(journalLock, portMAX_DELAY);
@@ -251,47 +336,67 @@ void networkTask(void*) {
           Serial.println("Baseline diterima Flask");
         }
       } else {
-        Serial.printf("[Flask] Heartbeat gagal, kode=%d\n", code);
-      }
-    }
-    if (state.count == 0 || conflict || !state.paired) continue;
-    const uint32_t retryDelay = attempts >= 4 ? 5000 : 700;
-    if (attempts && millis() - lastAttempt < retryDelay) continue;
-    if (attempts >= 4) attempts = 0;
-    const auto& event = state.events[state.head];
-    String body = payload(event.direction == Enter ? "masuk" : "keluar",
-                          event.sequence, event.available, false, event.timestamp);
-    body += String(",\"event_id\":\"") + DEVICE_ID + "-" + event.sequence + "\"}";
-    const int code = api.postEvent(body);
-    lastAttempt = millis();
-    if (code == 200) {
-      xSemaphoreTake(journalLock, portMAX_DELAY);
-      journal.head = (journal.head + 1) % QUEUE_SIZE;
-      --journal.count;
-      saveJournal();
-      xSemaphoreGive(journalLock);
-      attempts = 0;
-      Serial.printf("[Flask] Event %lu diterima, sisa=%u/%u\n",
-                    static_cast<unsigned long>(event.sequence), event.available, CAPACITY);
-    } else {
-      ++attempts;
-      Serial.printf("Pengiriman event HTTP %d\n", code);
-      if (code >= 400 && code < 500 && code != 401 && code != 408 && code != 429) {
-        conflict = true;
-        xSemaphoreTake(journalLock, portMAX_DELAY);
-        journal.fault = true;
-        saveJournal();
-        ++revision;
-        xSemaphoreGive(journalLock);
+        Serial.printf("[Flask] Heartbeat gagal (%lu ms), kode=%d\n",
+                      static_cast<unsigned long>(elapsedMs), code);
       }
     }
   }
 }
 
+void configureI2cBus() {
+  Wire.begin(LCD_SDA, LCD_SCL);
+  Wire.setClock(50000);
+  Wire.setTimeOut(25);
+}
+
+bool probeI2c(uint8_t addr) {
+  Wire.beginTransmission(addr);
+  return Wire.endTransmission() == 0;
+}
+
+uint8_t detectLcdAddress() {
+  const uint8_t candidates[] = {LCD_ADDRESS, 0x27, 0x3F};
+  for (uint8_t addr : candidates) {
+    if (probeI2c(addr)) return addr;
+  }
+  return 0;
+}
+
+void scanI2cBus() {
+  bool found = false;
+  for (uint8_t addr = 0x08; addr <= 0x77; ++addr) {
+    if (probeI2c(addr)) {
+      Serial.printf("[I2C] Perangkat terdeteksi di 0x%02X\n", addr);
+      found = true;
+    }
+  }
+  if (!found) Serial.println("[I2C] Tidak ada perangkat I2C terdeteksi di SDA/SCL");
+}
+
+bool initLcd(uint8_t addr) {
+  if (lcd == nullptr || lcdAddress != addr) {
+    delete lcd;
+    lcdAddress = addr;
+    lcd = new LiquidCrystal_I2C(lcdAddress, 16, 2);
+  }
+  lcd->init();
+  // LiquidCrystal_I2C::init() calls Wire.begin() and resets clock/timeout.
+  Wire.setClock(50000);
+  Wire.setTimeOut(25);
+  lcd->backlight();
+  lcd->display();
+  lcd->clear();
+  lastLine1 = lastLine2 = "";
+  lcdReady = true;
+  Serial.printf("[LCD] I2C merespons dan diinisialisasi di 0x%02X (50 kHz)\n", lcdAddress);
+  return true;
+}
+
 void printLine(uint8_t row, String text) {
+  if (!lcd) return;
   while (text.length() < 16) text += ' ';
-  lcd.setCursor(0, row);
-  lcd.print(text.substring(0, 16));
+  lcd->setCursor(0, row);
+  lcd->print(text.substring(0, 16));
 }
 
 void updateDisplay(uint32_t now, uint8_t available, bool paired, bool fault) {
@@ -305,22 +410,20 @@ void updateDisplay(uint32_t now, uint8_t available, bool paired, bool fault) {
   }
   if (!ENABLE_LCD) return;
   if (!lcdReady || now - lastLcdProbe >= 1000) {
-    if (now - lastLcdProbe < 1000) return;
+    if (lcdReady && now - lastLcdProbe < 1000) return;
+    if (!lcdReady && lastLcdProbe != 0 && now - lastLcdProbe < 1000) return;
     lastLcdProbe = now;
-    Wire.beginTransmission(LCD_ADDRESS);
-    if (Wire.endTransmission() != 0) {
+    const uint8_t foundAddr = lcdReady ? (probeI2c(lcdAddress) ? lcdAddress : 0)
+                                       : detectLcdAddress();
+    if (foundAddr == 0) {
       Serial.println("LCD I2C tidak merespons");
       lcdReady = false;
       Wire.end();
-      Wire.begin(LCD_SDA, LCD_SCL);
-      Wire.setTimeOut(25);
+      configureI2cBus();
       return;
     }
     if (!lcdReady) {
-      lcd.init();
-      lcd.backlight();
-      lastLine1 = lastLine2 = "";
-      lcdReady = true;
+      initLcd(foundAddr);
     }
   }
   const String line1 = String("Sisa Slot: ") + available + "/" + CAPACITY;
@@ -331,10 +434,12 @@ void updateDisplay(uint32_t now, uint8_t available, bool paired, bool fault) {
   if (line1 != lastLine1) {
     printLine(0, line1);
     lastLine1 = line1;
+    Serial.printf("[LCD] L1: %s\n", line1.c_str());
   }
   if (line2 != lastLine2) {
     printLine(1, line2);
     lastLine2 = line2;
+    Serial.printf("[LCD] L2: %s\n", line2.c_str());
   }
 }
 
@@ -355,39 +460,42 @@ void startCycle(Direction direction, uint32_t now) {
     journal.fault = true;
     saveJournal();
     ++revision;
+    notifyNetwork();
     if (direction == Enter) return;
   }
   if (changesCount && journal.paired && !journal.fault) {
-    journal.interrupted = true;
-    if (!saveJournal() && direction == Enter) return;
+    const uint8_t previous = journal.available;
+    if (direction == Enter) --journal.available;
+    else ++journal.available;
+    const size_t tail = (journal.head + journal.count) % QUEUE_SIZE;
+    journal.events[tail] = {++journal.sequence, eventTime(), journal.available, direction};
+    ++journal.count;
+    journal.interrupted = false;
+    if (!saveJournal() && direction == Enter) {
+      journal.available = previous;
+      --journal.sequence;
+      --journal.count;
+      return;
+    }
+    Serial.printf("[Kuota] %s sisa %u -> %u dari %u, event=%lu\n",
+                  direction == Enter ? "MASUK" : "KELUAR", previous, journal.available,
+                  CAPACITY, static_cast<unsigned long>(journal.sequence));
+  } else if (direction == Exit && !changesCount) {
+    Serial.println("Sensor keluar aktif saat okupansi nol");
   }
   activeCycle = direction;
   openedAt = now;
   if (ENABLE_SERVO) servo.write(0);
   Serial.printf("[Gerbang] Siklus %s dimulai\n", direction == Enter ? "MASUK" : "KELUAR");
   ++revision;
+  notifyNetwork();
 }
 
 void finishCycle() {
   if (ENABLE_SERVO) servo.write(90);
-  const bool changesCount = activeCycle == Enter || journal.available < CAPACITY;
-  if (changesCount && journal.paired && !journal.fault) {
-    const uint8_t previous = journal.available;
-    if (activeCycle == Enter) --journal.available;
-    else ++journal.available;
-    const size_t tail = (journal.head + journal.count) % QUEUE_SIZE;
-    journal.events[tail] = {++journal.sequence, eventTime(), journal.available, activeCycle};
-    ++journal.count;
-    journal.interrupted = false;
-    saveJournal();
-    Serial.printf("[Kuota] %s sisa %u -> %u dari %u, event=%lu\n",
-                  activeCycle == Enter ? "MASUK" : "KELUAR", previous, journal.available,
-                  CAPACITY, static_cast<unsigned long>(journal.sequence));
-  } else if (activeCycle == Exit && !changesCount) {
-    Serial.println("Sensor keluar aktif saat okupansi nol");
-  }
   activeCycle = Idle;
   ++revision;
+  notifyNetwork();
 }
 
 void setup() {
@@ -406,11 +514,12 @@ void setup() {
     servo.write(90);
   }
   if (ENABLE_LCD) {
-    Wire.begin(LCD_SDA, LCD_SCL);
-    Wire.setTimeOut(25);
+    delay(100);
+    configureI2cBus();
+    scanI2cBus();
   }
   journalLock = xSemaphoreCreateMutex();
-  const bool storageReady = preferences.begin("parking", false);
+  const bool storageReady = preferences.begin(JOURNAL_NAMESPACE, false);
   const size_t stored = storageReady ? preferences.getBytesLength("journal") : 0;
   if (stored == 0) {
     journal.format = JOURNAL_FORMAT;
@@ -431,11 +540,12 @@ void setup() {
   Serial.printf("[Kuota] Boot: sisa=%u/%u, antrean=%u, jurnal=%s\n", journal.available,
                 CAPACITY, journal.count, journal.fault ? "fault" : "ok");
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
   WiFi.setMinSecurity(WIFI_AUTH_WPA2_PSK);
   Serial.println("[WiFi] Menghubungkan ke jaringan yang dikonfigurasi");
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  configTime(0, 0, NTP_SERVER);
-  xTaskCreate(networkTask, "parking-http", 8192, nullptr, 1, nullptr);
+  configTime(0, 0, NTP_SERVER, "time.google.com", "time.cloudflare.com");
+  xTaskCreate(networkTask, "parking-http", 8192, nullptr, 1, &networkTaskHandle);
 }
 
 void loop() {

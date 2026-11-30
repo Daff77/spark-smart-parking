@@ -1,3 +1,4 @@
+import json
 import secrets
 import unittest
 from datetime import timedelta
@@ -19,7 +20,11 @@ class SecureApiTest(unittest.TestCase):
         self.db = Path(directory.name) / "test.sqlite3"
         self.key = secrets.token_urlsafe(48)
         self.secret = secrets.token_urlsafe(32)
-        with patch.dict("os.environ", PARKING_SECURE="1", PARKING_JWT_SECRET=self.key):
+        self.capacity = json.loads(
+            (Path(__file__).resolve().parents[1] / "config" / "parking.json").read_text()
+        )["capacity"]
+        with patch.dict("os.environ", PARKING_SECURE="1", PARKING_JWT_SECRET=self.key,
+                        PARKING_MODEL=str(Path(directory.name) / "no-model.joblib")):
             self.client = create_app(self.db).test_client()
         with connect(self.db) as db:
             db.executemany("INSERT INTO credentials VALUES (?, ?, ?, ?, 1)", [
@@ -27,7 +32,7 @@ class SecureApiTest(unittest.TestCase):
                 ("admin", "operator", HASHER.hash(self.secret), "test-admin"),
             ])
         self.heartbeat = {
-            "type": "heartbeat", "device_id": "gate-01", "available": 4,
+            "type": "heartbeat", "device_id": "gate-01", "available": self.capacity,
             "gate": "Closed", "event_seq": 0, "occurred_at": None,
             "boot_seq": 1, "heartbeat_seq": 1, "journal_state": "ok",
         }
@@ -55,13 +60,18 @@ class SecureApiTest(unittest.TestCase):
         self.assertEqual(self.post("/event", other_device, device).status_code, 403)
         self.assertEqual(self.post("/event", self.heartbeat, device).status_code, 200)
         event = {
-            "type": "masuk", "device_id": "gate-01", "available": 3, "gate": "Closed",
+            "type": "masuk", "device_id": "gate-01", "available": self.capacity - 1, "gate": "Closed",
             "event_seq": 1, "occurred_at": None, "event_id": "gate-01-1",
         }
         self.assertEqual(self.post("/event", event, device).status_code, 200)
         self.assertTrue(self.post("/event", event, self.device_token()).json["duplicate"])
         status = self.client.get("/status", base_url="https://localhost")
-        self.assertEqual(status.json["available"], 3)
+        self.assertEqual(status.json["available"], self.capacity - 1)
+        departure = dict(event, type="keluar", available=self.capacity,
+                         event_seq=2, event_id="gate-01-2")
+        self.assertEqual(self.post("/event", departure, device).status_code, 200)
+        self.assertEqual(self.client.get("/status", base_url="https://localhost").json["available"],
+                         self.capacity)
         with connect(self.db) as db:
             db.execute("UPDATE credentials SET enabled=0 WHERE role='device'")
         self.assertEqual(self.post("/event", event, device).status_code, 401)

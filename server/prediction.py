@@ -4,7 +4,7 @@ import joblib
 import sklearn
 from sklearn.ensemble import RandomForestClassifier
 
-from ml.features import CLASSES, FEATURES, MODEL_SETTINGS, feature_row
+from ml.features import FEATURES, MODEL_SETTINGS, feature_row, occupancy_classes
 
 
 class OccupancyPrediction:
@@ -25,7 +25,7 @@ class OccupancyPrediction:
                 if (meta["settings"] != expected or meta["features"] != list(FEATURES)
                         or meta["sklearn_version"] != sklearn.__version__
                         or not isinstance(model, RandomForestClassifier)
-                        or set(model.classes_) != set(CLASSES)):
+                        or set(model.classes_) != set(occupancy_classes(settings))):
                     raise ValueError("Metadata atau kelas model tidak cocok")
                 self.source = meta["source"]
                 self.model = model

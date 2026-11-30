@@ -54,7 +54,8 @@ function display(data) {
   byId("probabilities").hidden = !ready;
   byId("prediction-time").hidden = !ready;
   if (ready) {
-    byId("probabilities").replaceChildren(...Object.entries(labels).map(([code, label]) => {
+    const supported = Object.entries(labels).filter(([code]) => code in prediction.probabilities);
+    byId("probabilities").replaceChildren(...supported.map(([code, label]) => {
       const item = document.createElement("li");
       item.textContent = `${label} ${percent.format(prediction.probabilities[code])}`;
       return item;
@@ -66,10 +67,11 @@ function display(data) {
 }
 
 async function poll() {
-  const interval = Number(document.body.dataset.poll) * 1000;
+  const configured = Number(document.body.dataset.poll) * 1000;
+  const interval = Math.max(100, Math.min(150, Number.isFinite(configured) && configured > 0 ? configured : 150));
   const started = performance.now();
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), interval);
+  const timeout = setTimeout(() => controller.abort(), Math.max(2000, interval));
   try {
     const response = await fetch("/status", { signal: controller.signal, cache: "no-store" });
     if (!response.ok) throw new Error("Status tidak tersedia");

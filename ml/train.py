@@ -9,7 +9,7 @@ import sklearn
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
 
-from .features import CLASSES, FEATURES, JAKARTA, MODEL_SETTINGS, category, feature_row
+from .features import FEATURES, JAKARTA, MODEL_SETTINGS, category, feature_row, occupancy_classes
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -45,6 +45,7 @@ def simulate(days, capacity, seed):
 def train(days, output):
     settings = json.loads((ROOT / "config" / "parking.json").read_text(encoding="utf-8"))
     horizon = settings["horizon_minutes"]
+    classes = occupancy_classes(settings)
     window = settings["feature_window_minutes"]
     if horizon < 5 or window < 5 or horizon % 5 or window % 5:
         raise ValueError("Horizon dan jendela fitur harus kelipatan 5 menit")
@@ -70,7 +71,7 @@ def train(days, output):
         "source": "simulasi", "days": days, "seed": 42, "sample_minutes": 5,
         "settings": {key: settings[key] for key in MODEL_SETTINGS},
         "features": list(FEATURES), "sklearn_version": sklearn.__version__,
-        "timezone": JAKARTA.key, "labels": list(CLASSES),
+        "timezone": JAKARTA.key, "labels": list(classes),
         "training_samples": len(training), "test_samples": len(test),
         "purged_samples": split - len(training),
         "training_start": training[0][0].isoformat(), "training_end": training[-1][0].isoformat(),
@@ -80,14 +81,14 @@ def train(days, output):
             actual, [category(row[1][2], settings) for row in test]
         ),
         "classification_report": classification_report(
-            actual, predicted, labels=CLASSES, output_dict=True, zero_division=0
+            actual, predicted, labels=classes, output_dict=True, zero_division=0
         ),
-        "confusion_matrix": confusion_matrix(actual, predicted, labels=CLASSES).tolist(),
+        "confusion_matrix": confusion_matrix(actual, predicted, labels=classes).tolist(),
     }
-    if set(model.classes_) != set(CLASSES) or any(
-        metadata["classification_report"][label]["support"] == 0 for label in CLASSES
+    if set(model.classes_) != set(classes) or any(
+        metadata["classification_report"][label]["support"] == 0 for label in classes
     ):
-        raise ValueError("Ketiga kelas harus hadir pada data latih dan uji")
+        raise ValueError("Semua kelas kapasitas yang dikonfigurasi harus hadir pada data latih dan uji")
     output.mkdir(parents=True, exist_ok=True)
     joblib.dump({"model": model, "metadata": metadata}, output / "occupancy.joblib")
     report = json.dumps(metadata, indent=2)
