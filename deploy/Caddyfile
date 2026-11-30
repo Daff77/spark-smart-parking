@@ -1,0 +1,14 @@
+{
+    admin off
+    skip_install_trust
+    storage file_system {
+        root "{$PARKING_TLS_STORAGE:instance/caddy}"
+    }
+}
+
+{$PARKING_TLS_SITE} {
+    tls internal {
+        protocols tls1.2 tls1.3
+    }
+    reverse_proxy 127.0.0.1:{$PARKING_PORT:5000}
+}

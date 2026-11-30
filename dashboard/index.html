@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart Parking Kampus UINSA</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='parking.css') }}">
+  <script defer src="{{ url_for('static', filename='parking.js') }}"></script>
+</head>
+<body data-poll="{{ poll }}">
+  <header><div class="shell masthead">
+    <h1>Smart Parking Kampus UINSA</h1>
+    <span id="connection" role="status">Menghubungkan ke server</span>
+  </div></header>
+  <main class="shell">
+    <h2>Ketersediaan parkir</h2>
+    <p id="device" role="status">Memuat status parkir…</p>
+    <dl class="summary">
+      <div class="primary"><dt>Slot kosong</dt><dd id="available">–</dd></div>
+      <div><dt>Slot terisi</dt><dd id="occupied">–</dd></div>
+      <div><dt>Total slot</dt><dd id="capacity">–</dd></div>
+      <div><dt>Status gerbang</dt><dd id="gate">–</dd></div>
+    </dl>
+    <div class="details">
+      <section>
+        <h2>Indikator kapasitas</h2>
+        <p>Setiap kotak mewakili satu hitungan slot.</p>
+        <ul id="slots" aria-label="Ringkasan kapasitas"></ul>
+      </section>
+      <section>
+        <h2>Prediksi okupansi <span id="horizon">30</span> menit</h2>
+        <p id="prediction">Memuat prediksi…</p>
+        <p id="prediction-source" hidden></p>
+        <ul id="probabilities" hidden></ul>
+        <p id="prediction-time" hidden></p>
+      </section>
+    </div>
+    <p id="last-seen" class="timestamp"></p>
+    <noscript>Aktifkan JavaScript untuk menerima pembaruan status parkir.</noscript>
+  </main>
+</body>
+</html>

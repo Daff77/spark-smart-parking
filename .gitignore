@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+instance/
+firmware/SmartParking/secrets.h
+.env
+.env.*
+!.env.example
+*.zip

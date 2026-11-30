@@ -1,0 +1,11 @@
+{
+  "capacity": 4,
+  "device_id": "gate-01",
+  "heartbeat_seconds": 10,
+  "stale_seconds": 30,
+  "poll_seconds": 2,
+  "horizon_minutes": 30,
+  "feature_window_minutes": 30,
+  "prediction_refresh_seconds": 300,
+  "available_minimum": 2
+}
