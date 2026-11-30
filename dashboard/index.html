@@ -2,41 +2,420 @@
 <html lang="id">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Smart Parking Kampus UINSA</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='parking.css') }}">
-  <script defer src="{{ url_for('static', filename='parking.js') }}"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Smart Parking Kampus UINSA — Command Center pemantauan slot parkir real-time berbasis ESP32 dan prediksi Random Forest.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f2f2f2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='5'/%3E%3Cpath d='M9 17V7h4.5a3 3 0 0 1 0 6H9'/%3E%3C/svg%3E">
+  <title>Smart Parking — Kampus UINSA</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='parking.css') }}?v=2.0">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("sp-theme");
+        if (saved === "light") document.documentElement.setAttribute("data-theme", "light");
+      } catch (e) {}
+    })();
+  </script>
+  <script defer src="{{ url_for('static', filename='parking.js') }}?v=2.0"></script>
 </head>
 <body data-poll="{{ poll }}">
-  <header><div class="shell masthead">
-    <h1>Smart Parking Kampus UINSA</h1>
-    <span id="connection" role="status">Menghubungkan ke server</span>
-  </div></header>
-  <main class="shell">
-    <h2>Ketersediaan parkir</h2>
-    <p id="device" role="status">Memuat status parkir…</p>
-    <dl class="summary">
-      <div class="primary"><dt>Slot kosong</dt><dd id="available">–</dd></div>
-      <div><dt>Slot terisi</dt><dd id="occupied">–</dd></div>
-      <div><dt>Total slot</dt><dd id="capacity">–</dd></div>
-      <div><dt>Status gerbang</dt><dd id="gate">–</dd></div>
-    </dl>
-    <div class="details">
-      <section>
-        <h2>Indikator kapasitas</h2>
-        <p>Setiap kotak mewakili satu hitungan slot.</p>
-        <ul id="slots" aria-label="Ringkasan kapasitas"></ul>
+  <!-- SVG Icon Sprite (CamHub stroke style 1.7) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <symbol id="i-park" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M9.5 17V7.5h4a2.8 2.8 0 0 1 0 5.6h-4"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18 16l.8 2.2L21 19l-2.2.8L18 22l-.8-2.2L15 19l2.2-.8z"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+    <symbol id="i-gate" viewBox="0 0 24 24"><path d="M4 20V7a2 2 0 0 1 2-2h2v15"/><path d="M8 10l12-4"/><path d="M8 13l12-4"/><path d="M3 20h18"/></symbol>
+    <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 13l1.5-4.5A2 2 0 0 1 8.4 7h7.2a2 2 0 0 1 1.9 1.5L19 13"/><rect x="3" y="13" width="18" height="5" rx="2"/><path d="M7 18v2M17 18v2M7 15.5h.01M17 15.5h.01"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+    <symbol id="i-re" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10Z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></symbol>
+  </defs></svg>
+
+  <a class="skip-link" href="#main-content">Lewati ke konten utama</a>
+
+  <!-- Left Floating Pill Dock (CamHub / Murmura Style) -->
+  <nav class="dock" id="dock" aria-label="Navigasi cepat">
+    <button type="button" class="dock__btn" data-go="0" aria-label="Ringkasan" aria-current="page">
+      <svg class="ico"><use href="#i-grid"/></svg>
+      <span class="dock__tip">Ringkasan <kbd>1</kbd></span>
+    </button>
+
+    <button type="button" class="dock__btn" data-go="1" aria-label="Prediksi ML">
+      <svg class="ico"><use href="#i-spark"/></svg>
+      <span class="dock__tip">Prediksi ML <kbd>2</kbd></span>
+    </button>
+
+    <button type="button" class="dock__btn" data-go="2" aria-label="Alur dan Sensor">
+      <svg class="ico"><use href="#i-pulse"/></svg>
+      <span class="dock__tip">Alur &amp; Sensor <kbd>3</kbd></span>
+    </button>
+
+    <span class="dock__sep" aria-hidden="true"></span>
+
+    <button type="button" class="dock__btn" id="dock-refresh" data-act="refresh" aria-label="Muat ulang status">
+      <svg class="ico"><use href="#i-re"/></svg>
+      <span class="dock__tip">Refresh <kbd>R</kbd></span>
+    </button>
+
+    <button type="button" class="dock__btn dock__theme" id="dock-theme" data-act="theme" aria-label="Ganti tema gelap/terang">
+      <svg class="ico ico--moon"><use href="#i-moon"/></svg>
+      <svg class="ico ico--sun"><use href="#i-sun"/></svg>
+      <span class="dock__tip">Tema <kbd>T</kbd></span>
+    </button>
+  </nav>
+
+  <div class="app">
+    <!-- Sticky Floating Top Nav Bar (CamHub Style) -->
+    <header class="top">
+      <div class="brand">
+        <div class="mark" aria-hidden="true">
+          <svg class="ico" style="width:24px;height:24px"><use href="#i-park"/></svg>
+        </div>
+        <div>
+          Smart Parking
+          <small>Kampus UINSA · Command Center</small>
+        </div>
+      </div>
+
+      <!-- Sliding Pill Navigation Tabs -->
+      <nav class="tabs" aria-label="Navigasi utama">
+        <div class="track" id="track">
+          <span class="pill" id="pill" aria-hidden="true"></span>
+          <button type="button" class="tab" data-go="0" aria-current="page">
+            <svg class="ico"><use href="#i-grid"/></svg>
+            <span>Ringkasan</span>
+            <i id="tab-badge-avail">–</i>
+          </button>
+          <button type="button" class="tab" data-go="1">
+            <svg class="ico"><use href="#i-spark"/></svg>
+            <span>Prediksi ML</span>
+          </button>
+          <button type="button" class="tab" data-go="2">
+            <svg class="ico"><use href="#i-pulse"/></svg>
+            <span>Alur &amp; Sensor</span>
+          </button>
+        </div>
+      </nav>
+
+      <!-- Top Right Status Chip & Actions -->
+      <div class="tools">
+        <span class="chip" id="conn-chip" role="status">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="connection">Menghubungkan ke server</span>
+          <span class="up" id="poll-rtt"></span>
+        </span>
+
+        <button type="button" class="btn sq" id="btn-refresh" data-act="refresh" aria-label="Muat ulang sekarang" title="Muat ulang (R)">
+          <svg class="ico"><use href="#i-re"/></svg>
+        </button>
+
+        <button type="button" class="btn sq btn-theme-toggle" id="btn-theme" data-act="theme" aria-label="Ganti tema gelap/terang" title="Ganti tema (T)">
+          <svg class="ico ico--moon"><use href="#i-moon"/></svg>
+          <svg class="ico ico--sun"><use href="#i-sun"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <!-- Page Header -->
+      <div class="head">
+        <div>
+          <h1 id="view-title">Ketersediaan Parkir</h1>
+          <p id="device" role="status">Memuat status parkir…</p>
+        </div>
+        <div class="head-meta">
+          <span class="meta-pill">
+            <svg class="ico"><use href="#i-cpu"/></svg>
+            <span id="device-id">gate-01</span>
+          </span>
+          <span class="meta-pill">
+            Event <b id="event-seq">#–</b>
+          </span>
+        </div>
+      </div>
+
+      <!-- VIEW 0: RINGKASAN -->
+      <section class="view" id="v-overview">
+        <!-- 4 KPI Cards (CamHub 4-column KPI strip) -->
+        <dl class="grid kpis">
+          <div class="card kpi good" id="kpi-available">
+            <dt>Slot kosong</dt>
+            <dd id="available">–</dd>
+            <span id="kpi-available-sub">Menunggu telemetri gerbang</span>
+          </div>
+
+          <div class="card kpi" id="kpi-occupied">
+            <dt>Slot terisi</dt>
+            <dd id="occupied">–</dd>
+            <span id="kpi-occupied-sub">Okupansi saat ini</span>
+          </div>
+
+          <div class="card kpi" id="kpi-capacity">
+            <dt>Total slot</dt>
+            <dd id="capacity">–</dd>
+            <span>Kapasitas terkonfigurasi</span>
+          </div>
+
+          <div class="card kpi" id="kpi-gate">
+            <dt>Status gerbang</dt>
+            <dd id="gate">–</dd>
+            <span id="kpi-gate-sub">Indikator palang &amp; LED</span>
+          </div>
+        </dl>
+
+        <!-- Row 2: Capacity Bays + ML Prediction Summary -->
+        <div class="grid row2">
+          <!-- Left Card: Capacity Indicators & Live Bays -->
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>
+                  <svg class="ico"><use href="#i-car"/></svg>
+                  Indikator kapasitas
+                </h2>
+                <p class="sub">Setiap kartu mewakili satu slot parkir secara real-time.</p>
+              </div>
+              <span class="res-tag" id="occupancy-pct">0% terisi</span>
+            </div>
+
+            <div class="meter">
+              <div>
+                <span>Tingkat okupansi</span>
+                <span id="occupancy-ratio">– / –</span>
+              </div>
+              <div class="bar" id="occupancy-bar-wrap">
+                <i id="occupancy-bar" style="--w:0%"></i>
+              </div>
+            </div>
+
+            <ul id="slots" aria-label="Ringkasan kapasitas"></ul>
+
+            <div class="card-foot">
+              <p id="last-seen" class="timestamp"></p>
+              <span class="led-indicator" id="led-preview">
+                <span class="led-dot" id="led-dot" aria-hidden="true"></span>
+                <span id="led-label">LED: Menunggu</span>
+              </span>
+            </div>
+          </article>
+
+          <!-- Right Card: Occupancy Prediction Summary -->
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>
+                  <svg class="ico"><use href="#i-spark"/></svg>
+                  Prediksi okupansi <span id="horizon">30</span> menit
+                </h2>
+                <p class="sub">Klasifikasi Random Forest berdasarkan tren jendela waktu.</p>
+              </div>
+              <button type="button" class="btn sm" data-go="1">
+                Detail
+                <svg class="ico" style="width:14px;height:14px"><use href="#i-arrow"/></svg>
+              </button>
+            </div>
+
+            <div class="pred-hero" id="pred-hero">
+              <span class="pred-eyebrow">Perkiraan kondisi</span>
+              <p id="prediction">Memuat prediksi…</p>
+              <p id="prediction-source" class="pred-source" hidden></p>
+            </div>
+
+            <ul id="probabilities" class="prob-list" hidden></ul>
+            <p id="prediction-time" class="timestamp" hidden></p>
+          </article>
+        </div>
+
+        <!-- Row 3: Live Session Activity Feed -->
+        <article class="card activity-card">
+          <div class="card-head">
+            <div>
+              <h2>
+                <svg class="ico"><use href="#i-pulse"/></svg>
+                Aktivitas sensor sesi ini
+              </h2>
+              <p class="sub">Perubahan kuota dan gerbang tercatat otomatis saat dashboard terbuka.</p>
+            </div>
+            <button type="button" class="btn sm" id="btn-clear-log">Bersihkan log</button>
+          </div>
+          <ul id="activity-log" class="activity-list">
+            <li class="activity-empty">Menunggu pemicuan sensor IR masuk atau keluar…</li>
+          </ul>
+        </article>
       </section>
-      <section>
-        <h2>Prediksi okupansi <span id="horizon">30</span> menit</h2>
-        <p id="prediction">Memuat prediksi…</p>
-        <p id="prediction-source" hidden></p>
-        <ul id="probabilities" hidden></ul>
-        <p id="prediction-time" hidden></p>
+
+      <!-- VIEW 1: PREDIKSI ML -->
+      <section class="view" id="v-ml" hidden>
+        <div class="grid row2">
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>
+                  <svg class="ico"><use href="#i-spark"/></svg>
+                  Status inferensi Random Forest
+                </h2>
+                <p class="sub">Evaluasi probabilitas kategori okupansi ke depan.</p>
+              </div>
+              <span class="res-tag" id="ml-state-tag">Menunggu</span>
+            </div>
+
+            <div class="pred-hero">
+              <span class="pred-eyebrow">Output model aktif</span>
+              <p id="ml-category-mirror">Memuat prediksi…</p>
+              <p id="ml-source-mirror" class="pred-source"></p>
+            </div>
+
+            <div id="ml-bars" class="ml-bars"></div>
+            <p id="ml-time-mirror" class="timestamp"></p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>
+                  <svg class="ico"><use href="#i-shield"/></svg>
+                  Spesifikasi fitur &amp; jendela
+                </h2>
+                <p class="sub">Parameter yang digunakan server untuk membentuk fitur inferensi.</p>
+              </div>
+            </div>
+
+            <div class="tp">
+              <div>
+                <b id="ml-horizon-val">30 mnt</b>
+                <span>Horizon prediksi</span>
+              </div>
+              <div>
+                <b id="ml-window-val">30 mnt</b>
+                <span>Jendela observasi</span>
+              </div>
+              <div>
+                <b id="ml-mode-val">Normal</b>
+                <span>Mode pemanasan</span>
+              </div>
+              <div>
+                <b id="ml-classes-val">–</b>
+                <span>Kelas aktif</span>
+              </div>
+            </div>
+
+            <div class="feature-tags" aria-label="Fitur model">
+              <span>hour</span>
+              <span>weekday</span>
+              <span>occupied_now</span>
+              <span>entries</span>
+              <span>exits</span>
+            </div>
+          </article>
+        </div>
       </section>
-    </div>
-    <p id="last-seen" class="timestamp"></p>
-    <noscript>Aktifkan JavaScript untuk menerima pembaruan status parkir.</noscript>
-  </main>
+
+      <!-- VIEW 2: ALUR & SENSOR -->
+      <section class="view" id="v-flow" hidden>
+        <div class="grid row2">
+          <!-- Virtual LCD 16x2 + Hardware Telemetry -->
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>
+                  <svg class="ico"><use href="#i-cpu"/></svg>
+                  Replika LCD 16×2 &amp; telemetri node
+                </h2>
+                <p class="sub">Cermin tampilan fisik ESP32 pada alamat I²C 0x27.</p>
+              </div>
+              <span class="res-tag">ESP32 · HTTPS/JWT</span>
+            </div>
+
+            <div class="lcd-bezel" aria-label="Pratinjau LCD 16x2">
+              <div class="lcd-screen">
+                <div class="lcd-row" id="lcd-line-1">Sisa Slot: -/-</div>
+                <div class="lcd-row" id="lcd-line-2">Menunggu server</div>
+              </div>
+            </div>
+
+            <div class="tp">
+              <div>
+                <b id="hw-device-id">gate-01</b>
+                <span>Identitas perangkat</span>
+              </div>
+              <div>
+                <b id="hw-seq">#–</b>
+                <span>Nomor urut terakhir</span>
+              </div>
+              <div>
+                <b id="hw-led-state">–</b>
+                <span>Estimasi LED fisik</span>
+              </div>
+              <div>
+                <b id="hw-sync-state">–</b>
+                <span>Status sinkronisasi</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Hardware Pin Mapping Reference -->
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>
+                  <svg class="ico"><use href="#i-gate"/></svg>
+                  Pemetaan pin &amp; timing ESP32
+                </h2>
+                <p class="sub">Konfigurasi aktif di firmware SmartParking.</p>
+              </div>
+            </div>
+            <ul class="pin-list">
+              <li><span>IR Sensor Masuk</span><code>GPIO18 · Active LOW · Debounce 25 ms</code></li>
+              <li><span>IR Sensor Keluar</span><code>GPIO19 · Active LOW · Rearm 300 ms</code></li>
+              <li><span>LED Hijau (Tersedia)</span><code>GPIO26 · Resistor 220–330 Ω</code></li>
+              <li><span>LED Merah (Sibuk/Penuh)</span><code>GPIO27 · Resistor 220–330 Ω</code></li>
+              <li><span>LCD 16×2 I²C</span><code>SDA GPIO21 · SCL GPIO22 · 0x27 (50 kHz)</code></li>
+              <li><span>Servo Palang</span><code>GPIO25 · Opsional (nonaktif uji meja)</code></li>
+            </ul>
+          </article>
+        </div>
+
+        <!-- End-to-End Event Flow Cards -->
+        <div class="sect">
+          <h2>Alur kejadian dari sensor ke web</h2>
+        </div>
+        <div class="grid flow-grid">
+          <article class="card flow-step">
+            <span class="step-num">01</span>
+            <h3>Sensor IR Masuk (GPIO18)</h3>
+            <p>Benda menutup IR → sinyal <code>LOW</code> stabil 25 ms → kuota langsung berkurang 1 di jurnal NVS, LED merah menyala, LCD menampilkan <code>Status: BUKA</code>, lalu event <code>masuk</code> dikirim lewat HTTPS Keep-Alive (~28 ms).</p>
+          </article>
+          <article class="card flow-step">
+            <span class="step-num">02</span>
+            <h3>Sensor IR Keluar (GPIO19)</h3>
+            <p>Benda menutup IR keluar → kuota langsung bertambah 1 (jika belum penuh kapasitas), disimpan ke NVS, event <code>keluar</code> diprioritaskan sebelum heartbeat, lalu gerbang menutup otomatis setelah <code>OPEN_MS</code>.</p>
+          </article>
+          <article class="card flow-step">
+            <span class="step-num">03</span>
+            <h3>Saat Parkir Penuh (0 Slot)</h3>
+            <p>Pemicuan IR masuk ditolak otomatis tanpa mengubah kuota: LED tetap merah, LCD menampilkan <code>Parkir Penuh!</code>, dan hanya sensor keluar yang dapat membuka siklus serta menambah slot kembali.</p>
+          </article>
+          <article class="card flow-step">
+            <span class="step-num">04</span>
+            <h3>Verifikasi Server &amp; Dashboard</h3>
+            <p>Caddy mengakhiri TLS 1.2/1.3 → Flask memverifikasi JWT perangkat, urutan <code>event_seq</code>, dan idempotensi <code>event_id</code> di SQLite → dashboard mengambil <code>/status</code> tiap 150 ms.</p>
+          </article>
+        </div>
+      </section>
+
+      <noscript>
+        <div class="card noscript-card">
+          Aktifkan JavaScript untuk menerima pembaruan status parkir secara real-time.
+        </div>
+      </noscript>
+    </main>
+  </div>
 </body>
 </html>

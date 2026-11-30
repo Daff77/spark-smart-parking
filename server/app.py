@@ -57,6 +57,7 @@ def validate(data, settings):
 def create_app(database=None):
     app = Flask(__name__, template_folder=str(ROOT / "dashboard"),
                 static_folder=str(ROOT / "dashboard" / "static"))
+    app.config["TEMPLATES_AUTO_RELOAD"] = True
     settings = json.loads((ROOT / "config" / "parking.json").read_text(encoding="utf-8"))
     db_path = Path(database or os.getenv("PARKING_DB") or ROOT / "instance" / "parking.sqlite3")
     initialize(db_path)
