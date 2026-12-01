@@ -1,12 +1,88 @@
 # Firmware ESP32 Smart Parking
 
-Sketch `SmartParking/SmartParking.ino` memakai ESP32 DevKit berbasis ESP-WROOM-32, dua sensor IR aktif LOW, satu servo bersama, satu LCD I2C dan dua LED.
+Sketch `SmartParking/SmartParking.ino` memakai ESP32 DevKit berbasis ESP-WROOM-32, satu sensor IR aktif LOW dan satu servo per gerbang, satu LCD I2C, serta dua LED. Arduino Uno R3 mendapat daya dari USB dan menyediakan 5 V untuk rangkaian LCD. Uno tidak memerlukan sketch tambahan.
 
-## Uji meja tanpa servo dan tanpa LCD
+## Pemasangan kabel
 
-`ENABLE_SERVO` dan `ENABLE_LCD` di `SmartParking/parking_config.h` bernilai `false` untuk rakitan saat ini. GPIO25, GPIO21, dan GPIO22 dibiarkan kosong. Firmware menjalankan siklus gerbang virtual dua detik dan melewati inisialisasi servo serta seluruh komunikasi LCD. Setelah periferal fisik dipasang, ubah flag yang relevan menjadi `true` dan upload ulang.
+Cabut USB dan matikan catu servo sebelum memasang atau memindahkan kabel. Ikuti tulisan pada papan. Label `D18` atau `IO18`, misalnya, mengacu pada GPIO18. Pada breadboard, lubang A–E dalam satu baris saling terhubung. Celah tengah memisahkan sisi A–E dari F–J. Jika rel panjang terputus di tengah, pakai lubang pada satu segmen yang tersambung. [Pinout ESP32 DevKitC V4 dari Espressif](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html)
 
-Sensor menghitung satu deteksi setelah sinyal LOW stabil selama 35 ms. Setelah itu, jauhkan benda hingga sensor membaca HIGH terus-menerus selama satu detik sebelum memicu sensor yang sama lagi. Syarat satu detik juga berlaku setelah boot agar sensor yang tertutup sejak awal tidak membuat event.
+### 1. Daya dan GND bersama
+
+| Dari | Ke | Fungsi |
+| --- | --- | --- |
+| Port USB ESP32 | Laptop lewat kabel USB data | Daya ESP32, upload, dan Serial Monitor |
+| Pin `3V3` ESP32 | Rel `+` kiri breadboard | Daya 3,3 V untuk periferal yang mendukungnya |
+| Pin `GND` ESP32 | Rel `−` kiri breadboard| GND bersama |
+| Port USB Arduino Uno | Laptop lewat kabel USB | Daya Uno dan LCD |
+| Pin `5V` Arduino Uno | `VCC` LCD dan `HV` pengalih level | Daya rangkaian LCD |
+| Pin `GND` Arduino Uno | Rel GND bersama | Referensi ESP32, Uno, dan LCD |
+| Negatif catu servo | Rel `−` kiri breadboard | Menyatukan GND catu servo dan ESP32 |
+| Positif catu servo | Jalur daya khusus kedua servo | Daya sesuai tegangan dan arus kedua servo |
+
+Pisahkan jalur positif 3,3 V ESP32, 5 V LCD dari Uno, dan daya servo. Hubungkan GND Uno dan GND ESP32. Saat kedua papan diberi daya lewat USB, biarkan pin 5 V Uno dan 5 V ESP32 terpisah. Gunakan jumper female–male dari pin modul yang menonjol ke breadboard, dan male–male antar lubang breadboard.
+
+### 2. Sensor IR masuk dan keluar
+
+Tabel ini berlaku untuk modul IR yang mendukung catu **3,3 V** dan punya keluaran digital aktif LOW. Jika modul punya `DO` dan `AO`, gunakan `DO`.
+
+| Pin sensor | Sensor masuk | Sensor keluar |
+| --- | --- | --- |
+| `VCC` | Rel `+` kiri (3,3 V) | Rel `+` kiri (3,3 V) |
+| `GND` | Rel `−` kiri | Rel `−` kiri |
+| `OUT` atau `DO` | Ke `A3`, lalu `C3` ke **GPIO18** | Ke `A5`, lalu `C5` ke **GPIO19** |
+| `AO`, jika ada | Kosong | Kosong |
+
+Jika sensor membutuhkan catu 5 V, pastikan sinyal yang sampai ke GPIO sudah diturunkan ke level 3,3 V. Saat sensor aktif, Serial Monitor seharusnya menampilkan `LOW` pada jalur yang diuji. [Batas tegangan GPIO ESP32](https://documentation.espressif.com/esp32_datasheet_en.pdf)
+
+### 3. Servo masuk dan keluar
+
+Periksa fungsi tiap kabel pada label atau spesifikasi servo karena warna kabel bisa berbeda. Kedua servo berbagi catu sesuai spesifikasinya, dengan arus yang cukup saat keduanya diberi daya.
+
+| Kabel servo | Servo masuk SG92R | Servo keluar SG90 |
+| --- | --- | --- |
+| Sinyal `S` | **GPIO25** ESP32 | **GPIO32** ESP32 |
+| Daya `V+` | Positif catu servo | Positif catu servo |
+| GND `−` | Negatif catu servo | Negatif catu servo |
+
+Negatif catu servo harus tersambung ke **GND ESP32**. Uji servo sebelum memasang lengan palang agar posisi mekanisnya bisa dikalibrasi. Firmware memerintahkan **0° untuk buka** dan **90° untuk tutup** pada masing-masing palang.
+
+### 4. LED merah dan hijau
+
+Gunakan satu resistor **220–330 Ω** per LED. Kaki panjang LED biasanya anoda `+` dan kaki pendek katoda `−`.
+
+| Komponen atau jumper | LED merah | LED hijau |
+| --- | --- | --- |
+| Kabel sinyal | **GPIO27** ke `A9` | **GPIO26** ke `A15` |
+| Kaki resistor | `D9` dan `D12` | `D15` dan `D18` |
+| Anoda LED `+` | `A12` | `A18` |
+| Katoda LED `−` | `A13` | `A19` |
+| Jumper GND | `B13` ke rel `−` kiri | `B19` ke rel `−` kiri |
+
+Jalur LED merah melewati GPIO27, resistor, LED, lalu GND. Jalur LED hijau memakai GPIO26 dengan susunan yang sama. Cari label `IO27` atau `D27` dan `IO26` atau `D26` pada papan. Kedua kaki masing-masing LED masuk ke baris yang berbeda.
+
+### 5. LCD 16×2 I2C
+
+Gunakan pengalih level I2C dua arah dengan sisi LV menghadap ESP32 dan sisi HV menghadap LCD. Firmware memeriksa alamat LCD `0x27` dan `0x3F`.
+
+| Pin | Sambungkan ke |
+| --- | --- |
+| `LV` pengalih level | Pin `3V3` ESP32 |
+| `HV` pengalih level | Pin `5V` Arduino Uno |
+| `GND` pengalih level | Rel GND bersama |
+| `LV1` dan `HV1` | GPIO21 ESP32 ke `LV1`, lalu `HV1` ke `SDA` LCD |
+| `LV2` dan `HV2` | GPIO22 ESP32 ke `LV2`, lalu `HV2` ke `SCL` LCD |
+| `VCC` LCD | Pin `5V` Arduino Uno |
+| `GND` LCD | Rel GND bersama |
+
+Jika pengalih level punya GND di kedua sisi, sambungkan keduanya ke rel GND bersama. Kedua servo memakai catu terpisah sesuai spesifikasinya. [Referensi pengalih level I2C dari TI](https://www.ti.com/product/PCA9306)
+
+Sebelum menyalakan rangkaian, pastikan rel 3,3 V, GND, dan positif catu servo terpisah. Setelah menyala, cek kedua IR saat area kosong, uji satu servo per gerbang, lalu cocokkan angka LCD dengan dashboard. Jika lampu latar LCD menyala dan teks kosong, putar potensiometer kontras di backpack perlahan.
+
+## Uji meja
+
+Profil lima slot menggunakan penyimpanan ESP32 `parking-five`. Gunakan database khusus profil ini pada Flask dan mulai dengan area kosong. Versi yang dipakai saat ini mengaktifkan kedua servo dan LCD. Untuk uji meja, pin periferal boleh dibiarkan kosong dengan flag yang sesuai diatur ke `false` sebelum upload.
+
+Sensor menghitung satu deteksi setelah sinyal LOW stabil selama 25 ms. Setelah deteksi atau boot, sensor perlu membaca HIGH selama 300 ms untuk siap mendeteksi. Gerbang diproses bergantian dan dashboard menampilkan status siklus yang sedang aktif.
 
 1. Jalankan Flask dan Caddy sesuai [panduan HTTPS/JWT](../deploy/README.md). Gunakan database perangkat yang terpisah dari simulator. Salin kredensial ke `SmartParking/secrets.h` dan pastikan nama host HTTPS dapat diresolusi oleh ESP32.
 2. Sambungkan ESP32 dengan kabel USB data. Jalankan perintah di bawah dari **root proyek**. Ganti `COM7` dengan port ESP32 yang muncul pada `board list`.
@@ -18,24 +94,11 @@ arduino-cli upload -p COM7 --fqbn esp32:esp32:esp32 firmware/SmartParking
 arduino-cli monitor -p COM7 --config baudrate=115200
 ```
 
-3. Setelah boot, cari `[WiFi] Terhubung`, `[TLS] Jam sinkron` dan `[Flask] Heartbeat OK`. Pada pemasangan pertama, tunggu juga `Baseline diterima Flask`. Dengan parkir kosong dan baseline berhasil, dashboard menampilkan empat slot kosong dan LED hijau menyala. LED merah menyala selama firmware menunggu baseline awal.
-4. Jauhkan benda dari kedua sensor hingga `[IR raw] masuk=HIGH keluar=HIGH`. Dekatkan benda ke sensor masuk. Sensor masuk berubah menjadi LOW, LED merah menyala selama siklus, dan setelah sekitar dua detik log menunjukkan `[Kuota] MASUK sisa 4 -> 3`. Setelah ACK Flask, dashboard menampilkan tiga slot kosong. LED hijau menyala kembali.
-5. Angkat benda sampai sensor masuk kembali HIGH. Dekatkan benda ke sensor keluar. Log menunjukkan `[Kuota] KELUAR sisa 3 -> 4` dan dashboard kembali menampilkan empat slot kosong. LED tetap hijau selama siklus keluar selama masih ada slot. Status Buka/Tutup pada dashboard menunjukkan siklus virtual.
+3. Setelah boot, cari `[WiFi] Terhubung`, `[TLS] Jam sinkron` dan `[Flask] Heartbeat OK`. Pada pemasangan pertama, tunggu juga `Baseline diterima Flask`. Dengan parkir kosong dan baseline berhasil, dashboard menampilkan lima slot kosong dan LED hijau menyala. LED merah menyala selama firmware menunggu baseline awal.
+4. Jauhkan benda dari kedua sensor hingga `[IR raw] masuk=HIGH keluar=HIGH`. Dekatkan benda ke sensor masuk. Sensor masuk berubah menjadi LOW, LED merah menyala selama siklus, dan log menunjukkan `[Kuota] MASUK sisa 5 -> 4`. Setelah ACK Flask, dashboard menampilkan empat slot kosong. LED hijau menyala kembali.
+5. Angkat benda sampai sensor masuk kembali HIGH. Dekatkan benda ke sensor keluar. Log menunjukkan `[Kuota] KELUAR sisa 4 -> 5` dan dashboard kembali menampilkan lima slot kosong. LED tetap hijau selama siklus keluar selama masih ada slot. Status Buka/Tutup pada dashboard menunjukkan siklus gerbang yang aktif.
 
-Jika `board list` hanya menampilkan port Bluetooth, cek kabel USB data dan port yang muncul saat ESP32 dicabut lalu dipasang kembali. Jika Wi-Fi tersambung tetapi belum ada heartbeat, periksa urutan log NTP, nama DNS, CA, kredensial, dan apakah Caddy dapat dijangkau dari LAN. Uji pertama 4 → 3 → 4 memakai baseline kosong. Perangkat yang sudah pernah digunakan memulihkan kuota tersimpan saat restart.
-
-## Pemasangan
-
-| Komponen | Sambungan |
-| --- | --- |
-| Sensor IR masuk | OUT ke GPIO18 |
-| Sensor IR keluar | OUT ke GPIO19 |
-| Servo | Sinyal ke GPIO25. Kalibrasi 0° buka dan 90° tutup dengan palang miniatur. |
-| LED hijau | GPIO26 melalui resistor 220–330 Ω |
-| LED merah | GPIO27 melalui resistor 220–330 Ω |
-| LCD 16×2 I2C | SDA ke GPIO21 dan SCL ke GPIO22. Alamat bawaan 0x27. |
-
-Gunakan GND bersama. Servo memakai catu terpisah sesuai spesifikasinya. Pastikan keluaran digital IR kompatibel dengan 3,3 V ESP32 dan gunakan pengalih level pada SDA/SCL jika backpack LCD menarik jalur ke 5 V. Setel sensitivitas FC-51 agar setiap mobil menghasilkan satu interval LOW yang stabil.
+Jika `board list` hanya menampilkan port Bluetooth, cek kabel USB data dan port yang muncul saat ESP32 dicabut lalu dipasang kembali. Jika Wi-Fi tersambung tetapi belum ada heartbeat, periksa urutan log NTP, nama DNS, CA, kredensial, dan apakah Caddy dapat dijangkau dari LAN. Uji pertama 5 → 4 → 5 memakai baseline kosong. Perangkat yang sudah pernah digunakan memulihkan kuota tersimpan saat restart.
 
 ## Build dan upload
 
@@ -45,13 +108,13 @@ Gunakan GND bersama. Servo memakai catu terpisah sesuai spesifikasinya. Pastikan
 4. Jalankan server dengan konfigurasi [HTTPS/JWT](../deploy/README.md). Laptop dan ESP32 harus dapat saling menjangkau pada LAN yang sama. Izin firewall, jika diperlukan, dibatasi pada jaringan privat uji dan port HTTPS Caddy.
 5. Upload sketch dan buka Serial Monitor di **115200 baud**. Tunggu pesan `Baseline diterima Flask` pada pemasangan pertama. Dashboard akan menampilkan kuota setelah heartbeat awal. Firmware menunggu sinkronisasi jam sebelum TLS. Jika kendaraan dicatat saat jam belum sinkron setelah restart, event tetap masuk antrean dengan `occurred_at: null` dan Flask memulai ulang jendela observasi untuk prediksi.
 
-ESP32 mengirim heartbeat berkala setiap 10 detik dan ketika status palang berubah. Event kendaraan dikirim setelah servo mulai ditutup. Jurnal NVS menyimpan kuota, nomor urut, penanda siklus, dan hingga 32 event tertunda. Retry memakai ID yang sama. Setelah server mengakui event, firmware menghapusnya dari antrean. Saat jurnal bermasalah, akses masuk ditahan dan jalur keluar tetap dilayani. Pertahankan database Flask dan NVS sebagai satu pasangan. Pemulihan setelah selisih hitungan memerlukan pengecekan kuota fisik dan baseline terkoordinasi.
+ESP32 mengirim heartbeat berkala setiap 10 detik dan ketika status palang berubah. Event kendaraan dikirim saat siklus dimulai. Jurnal NVS menyimpan kuota, nomor urut, penanda siklus, dan hingga 32 event tertunda. Retry memakai ID yang sama. Setelah server mengakui event, firmware menghapusnya dari antrean. Saat jurnal bermasalah, akses masuk ditahan dan jalur keluar tetap dilayani. Pertahankan database Flask dan NVS sebagai satu pasangan. Pemulihan setelah selisih hitungan memerlukan pengecekan kuota fisik dan baseline terkoordinasi.
 
 ## Uji prototipe
 
-1. Pada parkir kosong, pastikan LCD menampilkan empat slot dan LED hijau menyala setelah baseline diterima.
-2. Aktifkan sensor masuk menggunakan mobil miniatur. Palang membuka sekitar dua detik, LED merah menyala selama siklus, dan kuota dashboard turun satu setelah palang menutup. Tahan mobil di sensor untuk memastikan hitungan tetap satu.
+1. Pada parkir kosong, pastikan LCD menampilkan lima slot dan LED hijau menyala setelah baseline diterima.
+2. Aktifkan sensor masuk menggunakan mobil miniatur. Palang masuk membuka sekitar dua detik, LED merah menyala selama siklus, dan kuota dashboard turun satu saat siklus dimulai. Pastikan palang keluar tetap tertutup. Tahan mobil di sensor untuk memastikan hitungan tetap satu.
 3. Ulangi sampai penuh. Percobaan masuk berikutnya harus tetap ditutup dengan pesan `Parkir Penuh!`.
-4. Aktivasi sensor keluar. Palang membuka dan kuota naik satu. Pada okupansi nol, keluaran sensor masih membuka palang dan kuota tetap empat.
+4. Aktifkan sensor keluar. Palang keluar membuka, palang masuk tetap tertutup, dan kuota naik satu. Pada okupansi nol, sensor keluar masih membuka palang dan kuota tetap lima.
 5. Lepas jaringan selama lebih dari 30 detik. Dashboard harus menandai data lama. Coba satu siklus saat putus, sambungkan kembali, lalu cocokkan kuota LCD dan dashboard. Ulangi dengan restart perangkat setelah siklus selesai tetapi sebelum pengiriman.
 6. Uji putus daya saat palang terbuka. Saat boot ulang, firmware harus menandai gangguan jurnal sampai petugas mengecek ulang hitungan fisik.

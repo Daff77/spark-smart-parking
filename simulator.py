@@ -88,7 +88,10 @@ def main():
         parser.error("--interval harus berada dalam batas interval heartbeat")
     if args.heartbeat_only and args.events:
         parser.error("Pilih --heartbeat-only atau --events")
-    events = [] if args.heartbeat_only else args.events or ["masuk"] * 5 + ["keluar"] * 4
+    capacity = SETTINGS["capacity"]
+    events = [] if args.heartbeat_only else args.events or (
+        ["masuk"] * (capacity + 1) + ["keluar"] * capacity
+    )
     try:
         simulate(args.url.rstrip("/"), events, args.interval)
     except KeyboardInterrupt:

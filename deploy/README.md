@@ -8,7 +8,9 @@ Pasang Caddy dan dependensi Python. Jalankan perintah berikut dari direktori pro
 
 ```powershell
 python -m pip install -r requirements.txt
-$env:PARKING_DB = "instance/parking-hardware.sqlite3"
+python -m ml.train --output instance/model-five
+$env:PARKING_DB = "instance/parking-hardware-five.sqlite3"
+$env:PARKING_MODEL = "instance/model-five/occupancy.joblib"
 $env:PARKING_SECURE = "1"
 $env:PARKING_JWT_SECRET = python -c "import secrets; print(secrets.token_urlsafe(48))"
 python -m server.auth provision-device gate-01

@@ -16,7 +16,7 @@ Di Ubuntu gunakan `.venv/bin/python` setelah membuat lingkungan virtual. Buka [d
 .\.venv\Scripts\python simulator.py
 ```
 
-Dari database kosong, urutan bawaan mengisi empat slot, menolak percobaan masuk kelima, lalu mengosongkan kembali. Untuk menahan keadaan tertentu, gunakan `python simulator.py --events masuk masuk`. Jalankan `python simulator.py --heartbeat-only` agar gerbang tetap aktif tanpa kendaraan. Setelah pengiriman berhenti selama 30 detik, dashboard menampilkan peringatan data lama. Menghentikan server menyebabkan peringatan koneksi terputus.
+Dari database kosong, urutan bawaan mengisi lima slot, melewati percobaan masuk keenam, lalu mengosongkan kembali. Untuk menahan keadaan tertentu, gunakan `python simulator.py --events masuk masuk`. Jalankan `python simulator.py --heartbeat-only` agar gerbang tetap aktif tanpa kendaraan. Setelah pengiriman berhenti selama 30 detik, dashboard menampilkan peringatan data lama. Menghentikan server menyebabkan peringatan koneksi terputus.
 
 Jalankan satu simulator pada satu waktu. SQLite tersimpan di `instance/parking.sqlite3` dan digunakan lagi saat server restart. Untuk demo independen, set `PARKING_DB` ke path database baru sebelum memulai server. Gunakan database baru untuk menguji perubahan kapasitas di `config/parking.json`.
 

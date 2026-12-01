@@ -75,7 +75,8 @@ Preferences preferences;
 Journal journal{};
 SemaphoreHandle_t journalLock;
 TaskHandle_t networkTaskHandle = nullptr;
-Servo servo;
+Servo entryServo;
+Servo exitServo;
 LiquidCrystal_I2C* lcd = nullptr;
 uint8_t lcdAddress = LCD_ADDRESS;
 Sensor entry(IR_IN), departure(IR_OUT);
@@ -180,7 +181,9 @@ class DeviceApi {
     const int code = http.POST(body);
     if (code > 0) {
       if (responseOut) *responseOut = http.getString();
-      else http.getString();
+      else if (code == 409) {
+        Serial.printf("[Flask] Konflik event: %s\n", http.getString().substring(0, 220).c_str());
+      } else http.getString();
     }
     http.end();
     return code;
@@ -427,10 +430,18 @@ void updateDisplay(uint32_t now, uint8_t available, bool paired, bool fault) {
     }
   }
   const String line1 = String("Sisa Slot: ") + available + "/" + CAPACITY;
-  const String line2 = activeCycle != Idle ? "Status: BUKA" :
-                       fault ? "Gangguan jurnal" :
-                       !paired ? "Menunggu server" :
-                       displayFull ? "Parkir Penuh!" : "Status: TUTUP";
+  String line2;
+  if (activeCycle != Idle) {
+    const uint8_t frame = ((now - openedAt) / 200) % 3;
+    const char* const entryFrames[] = {"  >", " >>", ">>>"};
+    const char* const exitFrames[] = {"<  ", "<< ", "<<<"};
+    line2 = activeCycle == Enter ? String("MASUK ") + entryFrames[frame]
+                                 : String("KELUAR ") + exitFrames[frame];
+  } else {
+    line2 = fault ? "Gangguan jurnal" :
+            !paired ? "Menunggu server" :
+            displayFull ? "Parkir Penuh!" : "Status: TUTUP";
+  }
   if (line1 != lastLine1) {
     printLine(0, line1);
     lastLine1 = line1;
@@ -439,11 +450,16 @@ void updateDisplay(uint32_t now, uint8_t available, bool paired, bool fault) {
   if (line2 != lastLine2) {
     printLine(1, line2);
     lastLine2 = line2;
-    Serial.printf("[LCD] L2: %s\n", line2.c_str());
+    if (activeCycle == Idle) Serial.printf("[LCD] L2: %s\n", line2.c_str());
   }
 }
 
 void startCycle(Direction direction, uint32_t now) {
+  Servo& gateServo = direction == Enter ? entryServo : exitServo;
+  if (ENABLE_SERVO && !gateServo.attached()) {
+    Serial.println("[Gerbang] Kanal servo gagal diinisialisasi");
+    return;
+  }
   if (direction == Enter) {
     if (!journal.paired || journal.fault) {
       Serial.println("[Gerbang] Masuk ditahan: menunggu baseline atau jurnal bermasalah");
@@ -485,14 +501,17 @@ void startCycle(Direction direction, uint32_t now) {
   }
   activeCycle = direction;
   openedAt = now;
-  if (ENABLE_SERVO) servo.write(0);
+  if (ENABLE_SERVO) gateServo.write(0);
   Serial.printf("[Gerbang] Siklus %s dimulai\n", direction == Enter ? "MASUK" : "KELUAR");
   ++revision;
   notifyNetwork();
 }
 
 void finishCycle() {
-  if (ENABLE_SERVO) servo.write(90);
+  if (ENABLE_SERVO) {
+    Servo& gateServo = activeCycle == Enter ? entryServo : exitServo;
+    gateServo.write(90);
+  }
   activeCycle = Idle;
   ++revision;
   notifyNetwork();
@@ -509,9 +528,14 @@ void setup() {
   pinMode(LED_GREEN, OUTPUT);
   pinMode(LED_RED, OUTPUT);
   if (ENABLE_SERVO) {
-    servo.setPeriodHertz(50);
-    servo.attach(SERVO_PIN, 500, 2400);
-    servo.write(90);
+    entryServo.setPeriodHertz(50);
+    entryServo.attach(SERVO_IN_PIN, 500, 2400);
+    entryServo.write(90);
+    exitServo.setPeriodHertz(50);
+    exitServo.attach(SERVO_OUT_PIN, 500, 2400);
+    exitServo.write(90);
+    Serial.printf("[Boot] Servo masuk GPIO%u, servo keluar GPIO%u\n",
+                  SERVO_IN_PIN, SERVO_OUT_PIN);
   }
   if (ENABLE_LCD) {
     delay(100);
@@ -525,6 +549,15 @@ void setup() {
     journal.format = JOURNAL_FORMAT;
     journal.available = INITIAL_AVAILABLE;
     journal.fault = !storageReady;
+#if defined(PARKING_RECOVERY_SEQUENCE) && defined(PARKING_RECOVERY_BOOT)
+    if (storageReady) {
+      journal.sequence = PARKING_RECOVERY_SEQUENCE;
+      journal.boot = PARKING_RECOVERY_BOOT;
+      journal.paired = true;
+      Serial.printf("[Kuota] Baseline pemulihan event=%lu\n",
+                    static_cast<unsigned long>(journal.sequence));
+    }
+#endif
   } else if (stored != sizeof(journal) ||
              preferences.getBytes("journal", &journal, sizeof(journal)) != sizeof(journal) ||
              journal.format != JOURNAL_FORMAT || journal.available > CAPACITY ||
