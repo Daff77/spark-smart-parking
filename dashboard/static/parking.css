@@ -411,7 +411,7 @@ h1, h2, h3, p, dl, dt, dd, ul { margin: 0; }
 
 /* Grids & Cards */
 .grid { display: grid; gap: 16px; }
-.kpis { grid-template-columns: repeat(4, 1fr); }
+.kpis { grid-template-columns: repeat(3, 1fr); }
 .row2 { grid-template-columns: 1.25fr 1fr; margin-top: 16px; }
 
 .card {
@@ -459,6 +459,7 @@ h1, h2, h3, p, dl, dt, dd, ul { margin: 0; }
   letter-spacing: -0.04em;
   transition: color 0.25s var(--ease);
 }
+.kpi.kpi-gate dd { font-size: clamp(18px, 2.5vw, 32px); }
 .kpi span { color: var(--muted); font-size: 13px; font-weight: 500; }
 .kpi.good dd { color: var(--ok); }
 .kpi.info dd { color: var(--good); }

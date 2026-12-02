@@ -76,6 +76,24 @@ class SecureApiTest(unittest.TestCase):
             db.execute("UPDATE credentials SET enabled=0 WHERE role='device'")
         self.assertEqual(self.post("/event", event, device).status_code, 401)
 
+    def test_gate_direction_from_authenticated_heartbeats(self):
+        token = self.device_token()
+        cases = [
+            ("Open", {}, {"masuk": None, "keluar": None}),
+            ("Open", {"gate_direction": "masuk"}, {"masuk": "Open", "keluar": "Closed"}),
+            ("Open", {"gate_direction": "keluar"}, {"masuk": "Closed", "keluar": "Open"}),
+            ("Closed", {"gate_direction": None}, {"masuk": "Closed", "keluar": "Closed"}),
+        ]
+        for sequence, (gate, optional_fields, expected) in enumerate(cases, 1):
+            with self.subTest(gate=gate, **optional_fields):
+                heartbeat = dict(self.heartbeat, gate=gate, heartbeat_seq=sequence,
+                                 **optional_fields)
+                self.assertEqual(self.post("/event", heartbeat, token).status_code, 200)
+                status = self.client.get("/status", base_url="https://localhost")
+                self.assertEqual(status.json["gates"], expected)
+        invalid = dict(self.heartbeat, gate="Closed", gate_direction="keluar", heartbeat_seq=5)
+        self.assertEqual(self.post("/event", invalid, token).status_code, 400)
+
     def test_invalid_and_expired_tokens(self):
         now = utc_now()
         claims = {

@@ -256,7 +256,8 @@ void networkTask(void*) {
     xSemaphoreTake(journalLock, portMAX_DELAY);
     const Journal state = journal;
     const uint32_t currentRevision = revision;
-    const bool open = activeCycle != Idle;
+    const Direction cycle = activeCycle;
+    const bool open = cycle != Idle;
     xSemaphoreGive(journalLock);
 
     if (!connected) {
@@ -319,6 +320,9 @@ void networkTask(void*) {
     if (periodic || announceChange) {
       lastHeartbeat = hbNow;
       String body = payload("heartbeat", state.sequence, state.available, open, eventTime());
+      const char* gateDirection = cycle == Enter ? "\"masuk\"" :
+                                  cycle == Exit ? "\"keluar\"" : "null";
+      body += String(",\"gate_direction\":") + gateDirection;
       body += String(",\"boot_seq\":") + state.boot + ",\"heartbeat_seq\":" +
               ++heartbeatSequence + ",\"journal_state\":\"" +
               (state.fault ? "fault" : "ok") + "\"}";

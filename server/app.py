@@ -4,6 +4,7 @@ import os
 import re
 import sqlite3
 from datetime import datetime
+from ipaddress import ip_address
 from pathlib import Path
 from threading import RLock, Thread
 from time import sleep
@@ -27,6 +28,8 @@ def validate(data, settings):
     fields = {"type", "device_id", "event_seq", "available", "gate", "occurred_at"}
     if kind == "heartbeat":
         fields |= {"boot_seq", "heartbeat_seq", "journal_state"}
+        if "gate_direction" in data:
+            fields.add("gate_direction")
     else:
         fields.add("event_id")
     if data.keys() != fields:
@@ -35,6 +38,10 @@ def validate(data, settings):
         raise ValueError("Perangkat tidak dikenal")
     if data["gate"] not in ("Open", "Closed"):
         raise ValueError("Status palang harus Open atau Closed")
+    if "gate_direction" in data:
+        valid_directions = ("masuk", "keluar") if data["gate"] == "Open" else (None,)
+        if data["gate_direction"] not in valid_directions:
+            raise ValueError("Arah gerbang tidak sesuai dengan status palang")
     integers = {"available": (0, settings["capacity"]),
                 "event_seq": (int(kind != "heartbeat"), 2**53 - 1)}
     if kind == "heartbeat":
@@ -54,7 +61,7 @@ def validate(data, settings):
     return data
 
 
-def create_app(database=None):
+def create_app(database=None, *, hosting=False):
     app = Flask(__name__, template_folder=str(ROOT / "dashboard"),
                 static_folder=str(ROOT / "dashboard" / "static"))
     app.config["TEMPLATES_AUTO_RELOAD"] = True
@@ -81,11 +88,12 @@ def create_app(database=None):
         now = utc_now()
         capacity = settings["capacity"]
         device = "awaiting_device"
-        available = occupied = gate = sequence = last_seen = None
+        available = occupied = gate = gate_direction = sequence = last_seen = None
         if state is not None:
             available = state["available"]
             occupied = capacity - available
             gate, sequence, last_seen = state["gate"], state["event_seq"], state["seen_at"]
+            gate_direction = state["gate_direction"]
             age = (now - datetime.fromisoformat(last_seen)).total_seconds()
             device = "online"
             if age > settings["stale_seconds"]:
@@ -94,9 +102,13 @@ def create_app(database=None):
                   or (state["reported_seq"] == sequence
                       and state["reported_available"] != available)):
                 device = "out_of_sync"
+        gates = dict.fromkeys(("masuk", "keluar"))
+        if gate == "Closed" or gate_direction is not None:
+            for direction in gates:
+                gates[direction] = "Open" if gate_direction == direction else "Closed"
         return {
             "capacity": capacity, "available": available, "occupied": occupied,
-            "gate": gate, "last_event_seq": sequence,
+            "gate": gate, "gates": gates, "last_event_seq": sequence,
             "device": {"state": device, "last_seen_at": last_seen,
                        "id": settings["device_id"]},
             "prediction": predictor.result(db, state, device, occupied, now),
@@ -116,6 +128,13 @@ def create_app(database=None):
         response = jsonify(snapshot())
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    if hosting:
+        @app.get("/ready")
+        def hosting_readiness():
+            with connect(db_path) as db:
+                read_state(db, settings["device_id"])
+            return "", 200
 
     @app.get("/health")
     def health():
@@ -171,7 +190,21 @@ if __name__ == "__main__":
     from waitress import serve
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    application = create_app()
+    hosting = "PORT" in os.environ
+    if hosting:
+        if os.getenv("PARKING_SECURE") != "1":
+            raise SystemExit("Hosting memerlukan PARKING_SECURE=1")
+        try:
+            proxy = str(ip_address(os.environ["PARKING_TRUSTED_PROXY"]))
+        except (KeyError, ValueError):
+            raise SystemExit("PARKING_TRUSTED_PROXY harus berisi IP proxy Cloudvea") from None
+        host, port = "0.0.0.0", int(os.environ["PORT"])
+    else:
+        proxy = "127.0.0.1"
+        host = os.getenv("PARKING_HOST", "127.0.0.1")
+        port = int(os.getenv("PARKING_PORT", "5000"))
+
+    application = create_app(hosting=hosting)
 
     def refresh_predictions():
         while True:
@@ -183,9 +216,8 @@ if __name__ == "__main__":
 
     Thread(target=refresh_predictions, daemon=True).start()
     if application.config["PARKING_SECURE"]:
-        serve(application, host="127.0.0.1", port=int(os.getenv("PARKING_PORT", "5000")),
-              trusted_proxy="127.0.0.1",
+        serve(application, host=host if hosting else "127.0.0.1", port=port,
+              trusted_proxy=proxy, clear_untrusted_proxy_headers=True,
               trusted_proxy_headers={"x-forwarded-proto", "x-forwarded-for"})
     else:
-        serve(application, host=os.getenv("PARKING_HOST", "127.0.0.1"),
-              port=int(os.getenv("PARKING_PORT", "5000")))
+        serve(application, host=host, port=port)

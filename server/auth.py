@@ -134,6 +134,8 @@ class Auth:
 
         @blueprint.before_app_request
         def secure_transport():
+            if request.endpoint == "hosting_readiness":
+                return None
             if not request.is_secure:
                 return jsonify(error={"code": "https_required"}), 403
             if request.method == "POST" and request.endpoint == "receive_event":

@@ -163,10 +163,13 @@
             <span>Kapasitas terkonfigurasi</span>
           </div>
 
-          <div class="card kpi" id="kpi-gate">
-            <dt>Status gerbang</dt>
-            <dd id="gate">–</dd>
-            <span id="kpi-gate-sub">Indikator palang &amp; LED</span>
+          <div class="card kpi kpi-gate" id="kpi-gate-masuk">
+            <dt>Gerbang masuk</dt>
+            <dd id="gate-masuk">–</dd>
+          </div>
+          <div class="card kpi kpi-gate" id="kpi-gate-keluar">
+            <dt>Gerbang keluar</dt>
+            <dd id="gate-keluar">–</dd>
           </div>
         </dl>
 
@@ -377,7 +380,8 @@
               <li><span>LED Hijau (Tersedia)</span><code>GPIO26 · Resistor 220–330 Ω</code></li>
               <li><span>LED Merah (Sibuk/Penuh)</span><code>GPIO27 · Resistor 220–330 Ω</code></li>
               <li><span>LCD 16×2 I²C</span><code>SDA GPIO21 · SCL GPIO22 · 0x27 (50 kHz)</code></li>
-              <li><span>Servo Palang</span><code>GPIO25 · Opsional (nonaktif uji meja)</code></li>
+              <li><span>Servo Gerbang Masuk</span><code>GPIO25</code></li>
+              <li><span>Servo Gerbang Keluar</span><code>GPIO32</code></li>
             </ul>
           </article>
         </div>

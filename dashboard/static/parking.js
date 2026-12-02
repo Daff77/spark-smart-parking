@@ -245,14 +245,16 @@ function display(data, rttMs) {
   for (const key of ["available", "occupied", "capacity"]) {
     write(key, String(data[key] ?? "–"));
   }
-  const gateText = { Open: "Buka", Closed: "Tutup" }[data.gate] ?? "–";
-  write("gate", gateText);
+  for (const direction of ["masuk", "keluar"]) {
+    const gate = state === "stale" ? null : data.gates?.[direction];
+    write(`gate-${direction}`, { Open: "Buka", Closed: "Tutup" }[gate] ?? "Tidak diketahui");
+    byId(`kpi-gate-${direction}`).classList.toggle("info", gate === "Open");
+  }
   write("tab-badge-avail", data.available !== null ? `${data.available}/${data.capacity}` : "–");
 
   // KPI Dynamic Color Tones
   const kpiAvail = byId("kpi-available");
   const kpiOcc = byId("kpi-occupied");
-  const kpiGate = byId("kpi-gate");
   if (kpiAvail) {
     kpiAvail.classList.remove("good", "warn", "bad");
     if (data.available === 0) kpiAvail.classList.add("bad");
@@ -288,12 +290,9 @@ function display(data, rttMs) {
   }
 
   // Gate & Physical LED Inference (matches SmartParking.ino formula)
-  const ledRed = state !== "online" || data.available === 0 || data.gate === "Open";
-  if (kpiGate) {
-    kpiGate.classList.remove("info", "warn");
-    if (data.gate === "Open") kpiGate.classList.add("info");
-  }
-  write("kpi-gate-sub", data.gate === "Open" ? "Siklus gerbang aktif" : "Gerbang siaga tertutup");
+  const entryBusy = data.gates?.masuk === "Open" ||
+    (data.gate === "Open" && data.gates?.masuk == null);
+  const ledRed = state !== "online" || data.available === 0 || entryBusy;
 
   const ledPreview = byId("led-preview");
   if (ledPreview) {

@@ -45,3 +45,23 @@ CA publik untuk klien berada di `instance/caddy/pki/authorities/local/root.crt`.
 | `POST /event` | JWT perangkat dengan identitas yang sama dengan `device_id` di JSON. Token hilang, tidak valid, kedaluwarsa atau dicabut mendapat 401. Peran atau identitas perangkat yang salah mendapat 403. |
 
 Endpoint token mengembalikan `access_token`, `token_type`, dan `expires_in`. JWT admin saat ini tersedia untuk autentikasi operator. Provisioning dan pencabutan perangkat dijalankan melalui CLI lokal. Server tidak menyediakan kontrol palang lewat API.
+
+## Hosting di Cloudvea
+
+Pilih Flask dan root repo. Gunakan Python 3.12, install command
+`python -m pip install -r requirements.txt`, start command `python -m server.app`,
+dan kosongkan build command. Gunakan port 5000 atau port pilihan Cloudvea.
+Server mendengarkan di `0.0.0.0` pada port yang diberikan melalui `PORT`.
+
+- Isi `PARKING_SECURE=1` dan simpan `PARKING_JWT_SECRET` (minimal 32 karakter)
+  sebagai secret yang stabil antar-deploy.
+- Isi `PARKING_TRUSTED_PROXY` dengan IP peer proxy yang langsung terhubung ke
+  Waitress. Konfirmasi IP tersebut dan bahwa proxy menetapkan
+  `X-Forwarded-Proto` dan mengelola `X-Forwarded-For` sebelum deploy.
+- Gunakan `/ready` untuk health check internal. Endpoint ini memeriksa akses
+  SQLite tanpa memerlukan TLS atau perangkat online. Endpoint dashboard dan API
+  tetap memerlukan HTTPS pada profil aman.
+- Jika Cloudvea mendukung volume persisten, mount volume ke `/data`, beri proses
+  aplikasi akses tulis, lalu set `PARKING_DB=/data/parking.sqlite3`. Gunakan
+  database uji untuk memverifikasi HTTPS dari ESP32 dan persistensi setelah
+  redeploy sebelum memindahkan database asli atau mengganti URL di ESP32.

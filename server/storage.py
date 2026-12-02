@@ -34,7 +34,8 @@ def initialize(path):
                 heartbeat_seq INTEGER NOT NULL,
                 reported_seq INTEGER NOT NULL,
                 reported_available INTEGER NOT NULL,
-                journal_state TEXT NOT NULL
+                journal_state TEXT NOT NULL,
+                gate_direction TEXT
             );
             CREATE TABLE IF NOT EXISTS vehicle_events (
                 device_id TEXT NOT NULL,
@@ -51,6 +52,10 @@ def initialize(path):
             CREATE INDEX IF NOT EXISTS event_time
             ON vehicle_events (occurred_at);
         """)
+        db.execute("BEGIN IMMEDIATE")
+        columns = db.execute("PRAGMA table_info(gate_state)")
+        if not any(column["name"] == "gate_direction" for column in columns):
+            db.execute("ALTER TABLE gate_state ADD COLUMN gate_direction TEXT")
 
 
 def read_state(db, device_id):
@@ -76,9 +81,13 @@ def ingest(path, event, capacity):
                 if sequence != 0 or event["journal_state"] != "ok":
                     raise EventConflict("Baseline menunggu pengaturan awal")
                 db.execute(
-                    "INSERT INTO gate_state VALUES (?, ?, 0, ?, ?, ?, ?, 0, ?, ?)",
+                    """INSERT INTO gate_state (
+                           device_id, available, event_seq, seen_at, gate, boot_seq, heartbeat_seq,
+                           reported_seq, reported_available, journal_state, gate_direction
+                       ) VALUES (?, ?, 0, ?, ?, ?, ?, 0, ?, ?, ?)""",
                     (device, available, now, event["gate"], event["boot_seq"],
-                     event["heartbeat_seq"], available, event["journal_state"]),
+                     event["heartbeat_seq"], available, event["journal_state"],
+                     event.get("gate_direction")),
                 )
             elif (event["boot_seq"], event["heartbeat_seq"]) > (
                 state["boot_seq"], state["heartbeat_seq"]
@@ -86,9 +95,9 @@ def ingest(path, event, capacity):
                 db.execute(
                     """UPDATE gate_state SET seen_at=?, gate=?, boot_seq=?,
                        heartbeat_seq=?, reported_seq=?, reported_available=?,
-                       journal_state=? WHERE device_id=?""",
+                       journal_state=?, gate_direction=? WHERE device_id=?""",
                     (now, event["gate"], event["boot_seq"], event["heartbeat_seq"],
-                     sequence, available, event["journal_state"], device),
+                     sequence, available, event["journal_state"], event.get("gate_direction"), device),
                 )
             return None, False
 
