@@ -72,6 +72,11 @@ class SecureApiTest(unittest.TestCase):
         self.assertEqual(self.post("/event", departure, device).status_code, 200)
         self.assertEqual(self.client.get("/status", base_url="https://localhost").json["available"],
                          self.capacity)
+        gates = self.client.get("/status", base_url="https://localhost").json["gate_events"]
+        self.assertEqual(gates["masuk"]["total"], 1)
+        self.assertEqual(gates["keluar"]["total"], 1)
+        self.assertIsNotNone(gates["masuk"]["last_received_at"])
+        self.assertIsNotNone(gates["keluar"]["last_received_at"])
         with connect(self.db) as db:
             db.execute("UPDATE credentials SET enabled=0 WHERE role='device'")
         self.assertEqual(self.post("/event", event, device).status_code, 401)

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='parking.css') }}?v=2.0">
+  <link rel="stylesheet" href="{{ url_for('static', filename='parking.css') }}?v=2.2">
   <script>
     (function () {
       try {
@@ -18,7 +18,7 @@
       } catch (e) {}
     })();
   </script>
-  <script defer src="{{ url_for('static', filename='parking.js') }}?v=2.0"></script>
+  <script defer src="{{ url_for('static', filename='parking.js') }}?v=2.2"></script>
 </head>
 <body data-poll="{{ poll }}">
   <!-- SVG Icon Sprite (CamHub stroke style 1.7) -->
@@ -169,6 +169,25 @@
             <span id="kpi-gate-sub">Indikator palang &amp; LED</span>
           </div>
         </dl>
+
+        <section class="gate-section" aria-label="Data tiap gerbang">
+          <div class="gate-section-head">
+            <h2>Gerbang masuk &amp; keluar</h2>
+            <p>Event yang diterima Flask dari ESP32. Angka tetap ditampilkan saat perangkat offline sebagai catatan terakhir.</p>
+          </div>
+          <div class="gate-grid">
+            <article class="card gate-card">
+              <div class="gate-card-head"><h3>Gerbang masuk</h3><strong class="gate-status" id="gate-in-status">Menunggu status</strong></div>
+              <div class="gate-count"><strong id="gate-in-total">0</strong><span>kendaraan masuk tercatat</span></div>
+              <p id="gate-in-last">Belum ada event masuk</p>
+            </article>
+            <article class="card gate-card">
+              <div class="gate-card-head"><h3>Gerbang keluar</h3><strong class="gate-status" id="gate-out-status">Menunggu status</strong></div>
+              <div class="gate-count"><strong id="gate-out-total">0</strong><span>kendaraan keluar tercatat</span></div>
+              <p id="gate-out-last">Belum ada event keluar</p>
+            </article>
+          </div>
+        </section>
 
         <!-- Row 2: Capacity Bays + ML Prediction Summary -->
         <div class="grid row2">
@@ -377,7 +396,8 @@
               <li><span>LED Hijau (Tersedia)</span><code>GPIO26 · Resistor 220–330 Ω</code></li>
               <li><span>LED Merah (Sibuk/Penuh)</span><code>GPIO27 · Resistor 220–330 Ω</code></li>
               <li><span>LCD 16×2 I²C</span><code>SDA GPIO21 · SCL GPIO22 · 0x27 (50 kHz)</code></li>
-              <li><span>Servo Palang</span><code>GPIO25 · Opsional (nonaktif uji meja)</code></li>
+              <li><span>Servo Masuk</span><code>GPIO16 · RX2</code></li>
+              <li><span>Servo Keluar</span><code>GPIO17 · TX2</code></li>
             </ul>
           </article>
         </div>

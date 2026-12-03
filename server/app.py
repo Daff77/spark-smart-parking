@@ -27,6 +27,11 @@ def validate(data, settings):
     fields = {"type", "device_id", "event_seq", "available", "gate", "occurred_at"}
     if kind == "heartbeat":
         fields |= {"boot_seq", "heartbeat_seq", "journal_state"}
+        if "gate_direction" in data:
+            fields.add("gate_direction")
+            allowed = ("masuk", "keluar") if data.get("gate") == "Open" else (None,)
+            if data["gate_direction"] not in allowed:
+                raise ValueError("Arah palang tidak sesuai status")
     else:
         fields.add("event_id")
     if data.keys() != fields:
@@ -78,6 +83,22 @@ def create_app(database=None):
 
     def read_snapshot(db):
         state = read_state(db, settings["device_id"])
+        gate_events = {}
+        for direction in ("masuk", "keluar"):
+            row = db.execute(
+                """SELECT COUNT(*) AS total, MAX(event_seq) AS last_seq
+                   FROM vehicle_events WHERE device_id=? AND type=?""",
+                (settings["device_id"], direction),
+            ).fetchone()
+            last = db.execute(
+                """SELECT received_at FROM vehicle_events
+                   WHERE device_id=? AND event_seq=?""",
+                (settings["device_id"], row["last_seq"]),
+            ).fetchone() if row["last_seq"] is not None else None
+            gate_events[direction] = {
+                "total": row["total"], "last_event_seq": row["last_seq"],
+                "last_received_at": last["received_at"] if last else None,
+            }
         now = utc_now()
         capacity = settings["capacity"]
         device = "awaiting_device"
@@ -94,9 +115,17 @@ def create_app(database=None):
                   or (state["reported_seq"] == sequence
                       and state["reported_available"] != available)):
                 device = "out_of_sync"
+        for direction, details in gate_events.items():
+            details["status"] = None
+            if device == "online":
+                if gate == "Closed":
+                    details["status"] = "Closed"
+                elif state["gate_direction"] is not None:
+                    details["status"] = "Open" if state["gate_direction"] == direction else "Closed"
         return {
             "capacity": capacity, "available": available, "occupied": occupied,
             "gate": gate, "last_event_seq": sequence,
+            "gate_events": gate_events,
             "device": {"state": device, "last_seen_at": last_seen,
                        "id": settings["device_id"]},
             "prediction": predictor.result(db, state, device, occupied, now),

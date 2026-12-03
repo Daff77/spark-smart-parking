@@ -256,7 +256,8 @@ void networkTask(void*) {
     xSemaphoreTake(journalLock, portMAX_DELAY);
     const Journal state = journal;
     const uint32_t currentRevision = revision;
-    const bool open = activeCycle != Idle;
+    const Direction cycle = activeCycle;
+    const bool open = cycle != Idle;
     xSemaphoreGive(journalLock);
 
     if (!connected) {
@@ -321,7 +322,8 @@ void networkTask(void*) {
       String body = payload("heartbeat", state.sequence, state.available, open, eventTime());
       body += String(",\"boot_seq\":") + state.boot + ",\"heartbeat_seq\":" +
               ++heartbeatSequence + ",\"journal_state\":\"" +
-              (state.fault ? "fault" : "ok") + "\"}";
+              (state.fault ? "fault" : "ok") + "\",\"gate_direction\":" +
+              (cycle == Enter ? "\"masuk\"" : cycle == Exit ? "\"keluar\"" : "null") + "}";
       const uint32_t startedAt = millis();
       const int code = api.postEvent(body);
       const uint32_t elapsedMs = millis() - startedAt;
@@ -402,8 +404,13 @@ void printLine(uint8_t row, String text) {
   lcd->print(text.substring(0, 16));
 }
 
-void updateDisplay(uint32_t now, uint8_t available, bool paired, bool fault) {
-  const bool red = fault || !paired || available == 0 || activeCycle == Enter;
+bool entryQueueBlocked() {
+  const size_t occupied = CAPACITY - journal.available;
+  return journal.count + occupied + 2 > QUEUE_SIZE;
+}
+
+void updateDisplay(uint32_t now, uint8_t available, bool paired, bool fault, bool queueBlocked) {
+  const bool red = fault || !paired || queueBlocked || available == 0 || activeCycle == Enter;
   digitalWrite(LED_RED, red);
   digitalWrite(LED_GREEN, !red);
   static int lastRed = -1;
@@ -440,7 +447,8 @@ void updateDisplay(uint32_t now, uint8_t available, bool paired, bool fault) {
   } else {
     line2 = fault ? "Gangguan jurnal" :
             !paired ? "Menunggu server" :
-            displayFull ? "Parkir Penuh!" : "Status: TUTUP";
+            available == 0 || displayFull ? "Parkir Penuh!" :
+            queueBlocked ? "Tunggu kirim" : "Status: TUTUP";
   }
   if (line1 != lastLine1) {
     printLine(0, line1);
@@ -468,6 +476,10 @@ void startCycle(Direction direction, uint32_t now) {
     if (journal.available == 0) {
       displayFull = true;
       Serial.println("[Gerbang] Masuk ditolak: parkir penuh");
+      return;
+    }
+    if (entryQueueBlocked()) {
+      Serial.println("[Gerbang] Masuk ditahan: ruang antrean disisakan untuk kendaraan keluar");
       return;
     }
   }
@@ -608,7 +620,8 @@ void loop() {
   const uint8_t available = journal.available;
   const bool paired = journal.paired;
   const bool fault = journal.fault;
+  const bool queueBlocked = entryQueueBlocked();
   xSemaphoreGive(journalLock);
-  updateDisplay(now, available, paired, fault);
+  updateDisplay(now, available, paired, fault, queueBlocked);
   delay(5);
 }

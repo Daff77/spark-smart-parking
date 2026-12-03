@@ -592,6 +592,20 @@ h1, h2, h3, p, dl, dt, dd, ul { margin: 0; }
 .led-indicator.is-red .led-dot { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
 
 /* Prediction Card */
+.gate-section { margin-top: 16px; }
+.gate-section-head { margin: 0 6px 12px; }
+.gate-section-head h2 { font-size: 20px; letter-spacing: -0.02em; }
+.gate-section-head p { margin-top: 3px; color: var(--muted); font-size: 13px; }
+.gate-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.gate-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.gate-card-head h3 { font-size: 17px; }
+.gate-status { font-size: 13px; color: var(--muted); }
+.gate-status.is-open { color: var(--ok); }
+.gate-count { display: flex; align-items: baseline; gap: 10px; margin-top: 16px; }
+.gate-count strong { font-size: 42px; line-height: 1; font-variant-numeric: tabular-nums; }
+.gate-count span, .gate-card p { color: var(--muted); font-size: 13px; }
+.gate-card p { margin-top: 12px; }
+
 .pred-hero {
   margin-top: 16px;
   padding: 16px 18px;
@@ -816,6 +830,7 @@ h1, h2, h3, p, dl, dt, dd, ul { margin: 0; }
   .flow-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 540px) {
+  .gate-grid { grid-template-columns: 1fr; gap: 10px; }
   .kpis { grid-template-columns: 1fr 1fr; gap: 10px; }
   .kpi { min-height: 122px; padding: 15px; }
   .kpi dd { font-size: 36px; }

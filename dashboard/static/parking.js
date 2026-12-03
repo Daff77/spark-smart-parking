@@ -49,6 +49,11 @@ function write(id, value) {
   if (node && node.textContent !== value) node.textContent = value;
 }
 
+function showGateStatus(prefix, status) {
+  write(`${prefix}-status`, { Open: "Buka", Closed: "Tutup" }[status] ?? "Status tidak tersedia");
+  byId(`${prefix}-status`)?.classList.toggle("is-open", status === "Open");
+}
+
 /* ============================================================================
    CamHub Navigation: Sliding Pill Tabs + Left Floating Dock
    ============================================================================ */
@@ -247,6 +252,14 @@ function display(data, rttMs) {
   }
   const gateText = { Open: "Buka", Closed: "Tutup" }[data.gate] ?? "–";
   write("gate", gateText);
+  for (const [direction, prefix] of [["masuk", "gate-in"], ["keluar", "gate-out"]]) {
+    const events = data.gate_events?.[direction];
+    showGateStatus(prefix, events?.status);
+    write(`${prefix}-total`, String(events?.total ?? 0));
+    write(`${prefix}-last`, events?.last_received_at
+      ? `Terakhir ${timeFmt.format(new Date(events.last_received_at))} WIB · Event #${events.last_event_seq}`
+      : `Belum ada event ${direction}`);
+  }
   write("tab-badge-avail", data.available !== null ? `${data.available}/${data.capacity}` : "–");
 
   // KPI Dynamic Color Tones
@@ -403,6 +416,8 @@ function display(data, rttMs) {
 }
 
 function displayOffline() {
+  showGateStatus("gate-in");
+  showGateStatus("gate-out");
   const chip = byId("conn-chip");
   if (chip) {
     chip.classList.remove("ok", "warn");

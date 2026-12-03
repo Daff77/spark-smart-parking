@@ -2,12 +2,12 @@
 
 constexpr char DEVICE_ID[] = "gate-01";
 constexpr uint8_t CAPACITY = 5;
-constexpr char JOURNAL_NAMESPACE[] = "parking-five";
+constexpr char JOURNAL_NAMESPACE[] = "parking-r317";
 constexpr uint8_t INITIAL_AVAILABLE = CAPACITY;
 constexpr uint8_t IR_IN = 18;
 constexpr uint8_t IR_OUT = 19;
-constexpr uint8_t SERVO_IN_PIN = 25;
-constexpr uint8_t SERVO_OUT_PIN = 32;
+constexpr uint8_t SERVO_IN_PIN = 16;
+constexpr uint8_t SERVO_OUT_PIN = 17;
 constexpr uint8_t LED_GREEN = 26;
 constexpr uint8_t LED_RED = 27;
 constexpr uint8_t LCD_SDA = 21;

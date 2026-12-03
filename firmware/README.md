@@ -40,7 +40,7 @@ Periksa fungsi tiap kabel pada label atau spesifikasi servo karena warna kabel b
 
 | Kabel servo | Servo masuk SG92R | Servo keluar SG90 |
 | --- | --- | --- |
-| Sinyal `S` | **GPIO25** ESP32 | **GPIO32** ESP32 |
+| Sinyal `S` | **GPIO16 (RX2)** ESP32 DevKit V1 | **GPIO17 (TX2)** ESP32 DevKit V1 |
 | Daya `V+` | Positif catu servo | Positif catu servo |
 | GND `−` | Negatif catu servo | Negatif catu servo |
 
